@@ -105,8 +105,10 @@ def usage_and_parse_argv(program):
 		parser.error('expected exactly one -- before the source and destination paths')
 	if len(paths) < 2 or '' in paths:
 		parser.error('provide at least one source and a destination after --')
-	# A colon in the first path component can otherwise be read as rsync host or daemon syntax.
-	paths = ['./' + path if ':' in path.partition('/')[0] else path for path in paths]
+	for path in paths:
+		if ':' in path.partition('/')[0]:
+			parser.error(f'rsync may interpret {path!r} as a host or daemon address. '
+				f'Use {"./" + path!r} or an absolute path')
 	args.sources, args.destination = paths[:-1], paths[-1]
 	return args
 

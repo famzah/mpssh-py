@@ -128,7 +128,7 @@ atlas -> </abs:x>
 atlas -> <./host::mod>
 atlas -> <deploy@atlas:./dst:y>
 EOF
-)" "$MPRSYNC" "${COMMON[@]}" push -- 'a:b' 'dir/c:d' '/abs:x' 'host::mod' 'dst:y'
+)" "$MPRSYNC" "${COMMON[@]}" push -- './a:b' 'dir/c:d' '/abs:x' './host::mod' './dst:y'
 
 check_output "$(cat <<'EOF'
 ::1       -> <-->
@@ -144,7 +144,7 @@ atlas     -> <deploy@atlas:./we:ird>
 atlas     -> <deploy@atlas:/r/ok>
 atlas     -> <./b:k/atlas/>
 EOF
-)" "$MPRSYNC" "${COMMON[@]}" -f "$TEST_DIR/ipv6-hosts" pull -- 'we:ird' /r/ok 'b:k'
+)" "$MPRSYNC" "${COMMON[@]}" -f "$TEST_DIR/ipv6-hosts" pull -- './we:ird' /r/ok './b:k'
 
 MPRSYNC_TEST_STATUS=23 check_output "atlas -> rsync -- './local file' deploy@atlas:/remote/" \
 	"$MPRSYNC" "${COMMON[@]}" --dry-run push -- './local file' /remote/
@@ -170,6 +170,10 @@ check_status 2 "$SEPARATOR_ERROR" "$MPRSYNC" "${COMMON[@]}" pull -- source -- de
 check_status 2 "$PATHS_ERROR" "$MPRSYNC" "${COMMON[@]}" pull -- destination
 check_status 2 "$PATHS_ERROR" "$MPRSYNC" "${COMMON[@]}" push -- source ''
 check_status 2 "$PATHS_ERROR" "$MPRSYNC" "${COMMON[@]}" push --
+check_status 2 "Use './a:b' or an absolute path" "$MPRSYNC" "${COMMON[@]}" push -- source 'a:b' destination
+check_status 2 "Use './dst:y' or an absolute path" "$MPRSYNC" "${COMMON[@]}" push -- source 'dst:y'
+check_status 2 "Use './host::mod' or an absolute path" "$MPRSYNC" "${COMMON[@]}" --dry-run pull -- 'host::mod' backup
+check_status 2 "Use './b:k' or an absolute path" "$MPRSYNC" "${COMMON[@]}" pull -- source 'b:k'
 check_status 2 'argument direction' "$MPRSYNC" "${COMMON[@]}" sync -- source destination
 check_status 2 'arguments are required: direction' "$MPRSYNC" "${COMMON[@]}" -- source destination
 check_status 2 'unrecognized arguments: -S=' "$MPRSYNC" "${COMMON[@]}" -S=/bin/true push -- source destination
@@ -210,7 +214,7 @@ exec /bin/sh -c "$*"
 EOF
 	chmod +x ./local-rsh
 	printf '%s\n' atlas ::1 > hosts
-	PUSH_FILES=(plain 'with space' 'with:colon')
+	PUSH_FILES=(plain 'with space' './with:colon')
 	for FILE in "${PUSH_FILES[@]}"; do
 		printf 'pushed %s\n' "$FILE" > "$FILE"
 	done
@@ -223,7 +227,7 @@ EOF
 	REAL_OPTS=(--noheader --delay 0 -p 2 -u deploy -f hosts)
 	TRANSFER_OPTS=(-a --rsh ./local-rsh)
 	"$MPRSYNC" "${REAL_OPTS[@]}" push "${TRANSFER_OPTS[@]}" -- "${PUSH_FILES[@]}" incoming/
-	"$MPRSYNC" "${REAL_OPTS[@]}" pull "${TRANSFER_OPTS[@]}" -- 'source:one' outgoing/two 'backup:files/'
+	"$MPRSYNC" "${REAL_OPTS[@]}" pull "${TRANSFER_OPTS[@]}" -- './source:one' outgoing/two './backup:files/'
 	for HOST in atlas ::1; do
 		for FILE in "${PUSH_FILES[@]}"; do
 			diff -u "$FILE" "remote/$HOST/incoming/$FILE"
@@ -232,9 +236,9 @@ EOF
 		diff -u "remote/$HOST/outgoing/two" "backup:files/$HOST/two"
 	done
 	check_status 1 'rsync exit code 11' \
-		"$MPRSYNC" "${REAL_OPTS[@]}" pull "${TRANSFER_OPTS[@]}" -- 'source:one' missing/
+		"$MPRSYNC" "${REAL_OPTS[@]}" pull "${TRANSFER_OPTS[@]}" -- './source:one' missing/
 	if [[ "$(rsync --help)" == *--mkpath* ]]; then
-		"$MPRSYNC" "${REAL_OPTS[@]}" pull "${TRANSFER_OPTS[@]}" --mkpath -- 'source:one' missing/
+		"$MPRSYNC" "${REAL_OPTS[@]}" pull "${TRANSFER_OPTS[@]}" --mkpath -- './source:one' missing/
 		for HOST in atlas ::1; do
 			diff -u "remote/$HOST/source:one" "missing/$HOST/source:one"
 		done

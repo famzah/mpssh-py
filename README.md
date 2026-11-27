@@ -30,6 +30,8 @@ Review the [Wiki pages](https://github.com/famzah/mpssh-py/wiki) for more info.
 
 Put the shared options before `push` or `pull` and any native rsync options after it. Use exactly one standalone `--` before the sources and destination, even when supplying zero rsync options. `mprsync.py` uses rsync's defaults. To configure the transport, use rsync's `--rsh` or `~/.ssh/config`. The `--sshbin` and `--sshopt` options belong to `mpssh.py`.
 
+If a source or destination contains a colon before its first slash, prefix it with `./` (for example, `./report:2026`) or use an absolute path. `mprsync.py` rejects the ambiguous form because rsync can interpret it as a host or daemon address.
+
 Push uses the same remote destination on every host. Pull uses a separate `<destination>/<host>/` directory per host. Create the base directory before pulling, or pass rsync's `--mkpath` on versions that support it.
 
 `mprsync.py` exits with status `1` if any transfer fails. `--ignexit` suppresses per-host rsync exit codes and ignores them in the overall status. Launch errors and signal termination still cause failure.
