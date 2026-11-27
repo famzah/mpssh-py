@@ -18,3 +18,28 @@ MPSSH.py is a Python fork of the "[mpssh](https://github.com/ndenev/mpssh)" proj
 1. Unit tests make sure that backward-compatibility is kept and hopefully reduce bugs too.
 
 Review the [Wiki pages](https://github.com/famzah/mpssh-py/wiki) for more info.
+
+## Parallel file transfers
+
+`mprsync.py` transfers files to or from the hosts in the same kind of host list. It requires rsync on the local and remote machines. In the repository, `mprsync.py` is a symlink to `mpssh.py`. For a standalone installation, save the script as `mpssh.py` or `mpssh` for SSH, or as `mprsync.py` or `mprsync` for rsync.
+
+```sh
+./mprsync.py -f hosts.txt -u deploy push -av -- ./local/{a,b} /remote/
+./mprsync.py -f hosts.txt -u deploy pull -av -- /remote/{a,b} ./backup/
+```
+
+Put the shared options before `push` or `pull` and any native rsync options after it. Use exactly one standalone `--` before the sources and destination, even when supplying zero rsync options. `mprsync.py` uses rsync's defaults. To configure the transport, use rsync's `--rsh` or `~/.ssh/config`. The `--sshbin` and `--sshopt` options belong to `mpssh.py`.
+
+Push uses the same remote destination on every host. Pull uses a separate `<destination>/<host>/` directory per host. Create the base directory before pulling, or pass rsync's `--mkpath` on versions that support it.
+
+`mprsync.py` exits with status `1` if any transfer fails. `--ignexit` suppresses per-host rsync exit codes and ignores them in the overall status. Launch errors and signal termination still cause failure.
+
+## Preview commands
+
+Both commands support `--dry-run` to print the generated command for each host. For `mprsync.py`, place it before the direction to preview commands locally, or after the direction to pass it to rsync for a transfer preview.
+
+```sh
+./mpssh.py -f hosts.txt --dry-run 'uptime'
+./mprsync.py -f hosts.txt --dry-run pull -av -- /remote/a ./backup/
+./mprsync.py -f hosts.txt pull -av --dry-run -- /remote/a ./backup/
+```

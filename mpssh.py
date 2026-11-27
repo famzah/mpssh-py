@@ -17,6 +17,7 @@ import pwd
 import signal
 import argparse
 import re
+import shlex
 
 from subprocess import Popen, PIPE, DEVNULL
 from multiprocessing import Process, Queue, Lock
@@ -30,55 +31,84 @@ if __name__ == '__main__' and sys.platform == 'linux':
 settings = None
 print_lock = Lock()
 
-def usage_and_parse_argv():
+def invoked_program():
+	name = os.path.basename(sys.argv[0])
+	programs = {'mpssh': 'SSH', 'mpssh.py': 'SSH', 'mprsync': 'rsync', 'mprsync.py': 'rsync'}
+	if name not in programs:
+		sys.exit(f'ERROR: Unknown invocation name {name!r}. Invoke as mpssh.py or mprsync.py.')
+	return programs[name]
+
+def usage_and_parse_argv(program):
 	#
 	# NOTE: If you change anything here, update the UsageHelp Wiki page.
 	#
 
-	parser = argparse.ArgumentParser(
-		description='Executes an SSH command simulatenously on many hosts.',
-		formatter_class=argparse.ArgumentDefaultsHelpFormatter
-	)
+	parser = argparse.ArgumentParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+	if program == 'SSH':
+		parser.description = 'Executes an SSH command simulatenously on many hosts.'
+		exit_codes = 'remote command exit codes'
+	else:
+		parser.description = 'Transfers files with rsync between the local machine and many hosts.'
+		parser.usage = '%(prog)s -f FILE [options] {push,pull} [rsync options] -- SOURCE [SOURCE ...] DESTINATION'
+		parser.epilog = 'Use exactly one -- before the paths. Pulls write into DESTINATION/HOST/.'
+		exit_codes = 'rsync exit codes'
 
 	parser.add_argument('-f', '--file', help='name of the file with the list of hosts',
 		default=None, required=True, type=str)
 	#parser.add_argument('-o', '--outdir', help='save the remote output in this directory',
 	#	default=None, required=False, type=str)
-	parser.add_argument('-d', '--delay', help='delay between each SSH fork',
+	parser.add_argument('-d', '--delay', help='delay between each %s fork' % program,
 		default=50, required=False, type=int, metavar='MSEC')
-	parser.add_argument('-e', '--zeroexit', help='print also zero remote command exit codes',
+	parser.add_argument('-e', '--zeroexit', help='print also zero %s' % exit_codes,
 		action='store_true', required=False)
-	parser.add_argument('-E', '--ignexit', help='ignore non-zero remote command exit codes',
+	parser.add_argument('-E', '--ignexit', help='ignore non-zero %s' % exit_codes,
 		action='store_true', required=False)
 	parser.add_argument('-b', '--badchars-ok', help='print non-printable chars',
 		action='store_true', required=False)
 	parser.add_argument('-B', '--silent-badchars', help='do not warn about skipped non-printable chars',
 		action='store_true', required=False)
-	parser.add_argument('-p', '--procs', help='number of parallel SSH processes',
+	parser.add_argument('-p', '--procs', help='number of parallel %s processes' % program,
 		default=100, required=False, type=int, metavar='NPROC')
 	parser.add_argument('-u', '--user', help='force SSH login as this username',
 		default='use current user', required=False, type=str)
 	parser.add_argument('-l', '--maxlen', help='maximum length of output lines',
 		default=80, required=False, type=int, metavar='CHARS')
-	parser.add_argument('-S', '--sshbin', help='SSH binary path',
-		default=which('ssh', '/usr/bin/ssh'), required=False, type=str)
-	default_ssh_opt = [ # without the leading dash
-		'o NumberOfPasswordPrompts=0'
-	]
-	parser.add_argument('-O', '--sshopt',
-		help='additional options to pass to SSH; may be specified many times; skip the leading dash',
-		default=default_ssh_opt, required=False, type=str, action='append')
+	if program == 'SSH':
+		parser.add_argument('-S', '--sshbin', help='SSH binary path',
+			default=which('ssh', '/usr/bin/ssh'), required=False, type=str)
+		parser.add_argument('-O', '--sshopt',
+			help='additional options to pass to SSH; may be specified many times; skip the leading dash',
+			default=['o NumberOfPasswordPrompts=0'], required=False, type=str, action='append')
 	parser.add_argument('-H', '--noheader', help='do not show the header info',
 		action='store_true', required=False)
 	parser.add_argument('-v', '--verbose', help='be more verbose',
 		action='store_true', required=False)
 	parser.add_argument('-D', '--debug', help='show debug traces',
 		action='store_true', required=False)
-	parser.add_argument('-V', '--version', action='version', version='MPSSH.py %s' % prog_version)
-	parser.add_argument('command', help='SSH command to mass-execute',
-		default=None, type=str)
+	parser.add_argument('--dry-run', help='print the command for each host without executing it',
+		action='store_true')
+	app_name = 'MPSSH.py' if program == 'SSH' else 'MPRSYNC.py'
+	parser.add_argument('-V', '--version', action='version', version='%s %s' % (app_name, prog_version))
+	if program == 'SSH':
+		parser.add_argument('command', help='SSH command to mass-execute', default=None, type=str)
+		args = parser.parse_args()
+		args.sshopt = ['-%s' % option for option in args.sshopt]
+		return args
 
-	return parser.parse_args()
+	parser.add_argument('direction', choices=('push', 'pull'), help='transfer direction')
+	parser.add_argument('rsync_options', nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
+	argv = sys.argv[1:]
+	separator = argv.index('--') if '--' in argv else len(argv)
+	args = parser.parse_args(argv[:separator])
+	paths = argv[separator + 1:]
+	if separator == len(argv) or '--' in paths:
+		parser.error('expected exactly one -- before the source and destination paths')
+	if len(paths) < 2 or '' in paths:
+		parser.error('provide at least one source and a destination after --')
+	# A colon in the first path component can otherwise be read as rsync host or daemon syntax.
+	paths = ['./' + path if ':' in path.partition('/')[0] else path for path in paths]
+	args.sources, args.destination = paths[:-1], paths[-1]
+	return args
 
 def debug(level, sysname, message, pid=None):
 	if not settings.debug:
@@ -170,11 +200,13 @@ def print_host_output(max_host_len, host, separator, text):
 				print("%-*s %s " % (max_host_len, host, separator), end='')
 
 				if isinstance(short_line, bytes):
+				    sys.stdout.flush() # keep the prefix ahead of the bytes under buffered Python
 				    sys.stdout.buffer.write(short_line) # let the terminal handle bad encoding...
 				else:
 				    sys.stdout.write(short_line)
 
 				sys.stdout.write('\n')
+		sys.stdout.flush()
 
 	return bad_chars_cnt
 
@@ -186,7 +218,22 @@ def sleep_sigsafe(t): # a sleep() safe to signal interruption; if we got interru
 			break
 		time.sleep(diff)
 
-def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, nonzero_ec_hosts, failed_ssh_hosts, got_sigint):
+def ssh_command(host):
+	return [settings.sshbin, *settings.sshopt, '%s@%s' % (settings.user, host), settings.command]
+
+def rsync_command(host):
+	remote_host = '[%s]' % host if ':' in host and not host.startswith('[') else host
+	remote = '%s@%s:' % (settings.user, remote_host)
+	if settings.direction == 'push':
+		sources = settings.sources
+		destination = remote + settings.destination
+	else:
+		sources = [remote + source for source in settings.sources]
+		destination = os.path.join(settings.destination, host, '')
+	return ['rsync', *settings.rsync_options, '--', *sources, destination]
+
+def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, nonzero_ec_hosts,
+		failed_process_hosts, got_sigint, build_command, program):
 	# http://stackoverflow.com/questions/1112343/how-do-i-capture-sigint-in-python
 	def signal_handler(signal, frame):
 		for i in range(10): # wait a bit for the parent to update the flag
@@ -204,11 +251,13 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 			processed_hosts.value += 1
 		sleep_sigsafe(float(settings.delay)/float(1000))
 
-		cmd = []
-		cmd.append(settings.sshbin)
-		cmd += settings.sshopt
-		cmd.append('%s@%s' % (settings.user, host))
-		cmd.append(settings.command)
+		cmd = build_command(host)
+		if settings.dry_run:
+			print_host_output(max_host_len, host, get_separator('OUT'),
+				' '.join(shlex.quote(arg) for arg in cmd))
+			with counter_lock:
+				zero_ec_hosts.value += 1
+			continue
 
 		# http://docs.python.org/2/library/subprocess.html
 		try:
@@ -223,7 +272,7 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 			)
 		except OSError as e: # http://docs.python.org/2/tutorial/errors.html
 			with counter_lock:
-				failed_ssh_hosts.value += 1
+				failed_process_hosts.value += 1
 			print_host_output(max_host_len, host, get_separator('ECE'),
 				'exec(%s) error(%d): %s' % (cmd[0], e.errno, e.strerror)
 			)
@@ -264,9 +313,9 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 				if p.returncode > 0:
 					do_print = False
 					more_info = ''
-					if p.returncode == 255: # exit code 255 (ssh indicates an error this way)
+					if program == 'SSH' and p.returncode == 255: # SSH uses 255 for transport failures
 						with counter_lock:
-							failed_ssh_hosts.value += 1
+							failed_process_hosts.value += 1
 						do_print = True # this is always printed
 						more_info = ' (possible SSH failure)'
 					else:
@@ -276,22 +325,22 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 							do_print = True
 					if do_print:
 						print_host_output(max_host_len, host, get_separator('ECE'),
-							'SSH exit code %d%s' % (p.returncode, more_info)
+							'%s exit code %d%s' % (program, p.returncode, more_info)
 						)
 				else: # killed
 					with counter_lock:
-						failed_ssh_hosts.value += 1
+						failed_process_hosts.value += 1
 
 					# these errors are always displayed
 					print_host_output(max_host_len, host, get_separator('ECE'),
-						'SSH killed with signal %d' % -p.returncode
+						'%s killed with signal %d' % (program, -p.returncode)
 					)
 			else: # p.returncode == 0
 				with counter_lock:
 					zero_ec_hosts.value += 1
 				if settings.zeroexit:
 					print_host_output(max_host_len, host, get_separator('ECO'),
-						'SSH exit code %d' % p.returncode
+						'%s exit code %d' % (program, p.returncode)
 					)
 			debug(2, 'worker', 'Exit child (return code: %d)' % p.returncode)
 			break
@@ -308,7 +357,9 @@ if __name__ == '__main__':
 		sys.exit(1)
 	signal.signal(signal.SIGINT, signal_handler)
 
-	settings = usage_and_parse_argv()
+	program = invoked_program()
+	settings = usage_and_parse_argv(program)
+	build_command = ssh_command if program == 'SSH' else rsync_command
 
 	# http://docs.python.org/2/library/multiprocessing.html#multiprocessing.Process
 	host_queue = Queue()
@@ -319,6 +370,8 @@ if __name__ == '__main__':
 		host = line.strip()
 		if not len(host) or host[0] == '#':
 			continue # skip empty lines and comments
+		if program == 'rsync' and (host in {'.', '..'} or '/' in host or '\0' in host):
+			sys.exit(f'ERROR: Invalid rsync host {host!r} in {settings.file!r}.')
 		parsed_hosts.append(host)
 	
 	for host in parsed_hosts:
@@ -333,24 +386,29 @@ if __name__ == '__main__':
 	if settings.user == 'use current user':
 		settings.user = pwd.getpwuid(os.getuid())[0]
 
-	for i in range(len(settings.sshopt)):
-		settings.sshopt[i] = '-%s' % settings.sshopt[i]
-
 	#if settings.outdir is not None:
 	#	if not os.access(settings.outdir, os.F_OK): # if dir not exists
 	#		os.mkdir(settings.outdir)
 
 	if not settings.noheader:
-		print('MPSSH.py - Mass parallel SSH in Python (Version %s)' % prog_version)
+		if program == 'SSH':
+			print('MPSSH.py - Mass parallel SSH in Python (Version %s)' % prog_version)
+		else:
+			print('MPRSYNC.py - Mass parallel rsync in Python (Version %s)' % prog_version)
 		print('(c) 2013 Ivan Zahariev <famzah>')
 		print()
 		print('  [*] read (%d) hosts from the list' % host_count) # Queue.qsize() returns the approximate size
-		print('  [*] executing "%s" as user "%s"' % (settings.command, settings.user))
-	if not settings.noheader and settings.verbose:
-		print('  [*] SSH binary : %s' % (settings.sshbin))
-		print('  [*] SSH options: %s' % (settings.sshopt))
-	if not settings.noheader:
-		print('  [*] spawning %d parallel SSH sessions' % settings.procs)
+		if program == 'SSH':
+			print('  [*] executing "%s" as user "%s"' % (settings.command, settings.user))
+			if settings.verbose:
+				print('  [*] SSH binary : %s' % (settings.sshbin))
+				print('  [*] SSH options: %s' % (settings.sshopt))
+		else:
+			print('  [*] rsync %s %r to %r as user "%s"' % (
+				settings.direction, settings.sources, settings.destination, settings.user))
+			if settings.verbose:
+				print('  [*] rsync options: %s' % settings.rsync_options)
+		print('  [*] spawning %d parallel %s sessions' % (settings.procs, program))
 	#if not settings.noheader and settings.outdir is not None:
 	#	print('  [*] using output directory : %s' % settings.outdir)
 	if not settings.noheader:
@@ -363,7 +421,7 @@ if __name__ == '__main__':
 	processed_hosts = multiprocessing.sharedctypes.Value('i', 0)
 	zero_ec_hosts = multiprocessing.sharedctypes.Value('i', 0)
 	nonzero_ec_hosts = multiprocessing.sharedctypes.Value('i', 0)
-	failed_ssh_hosts = multiprocessing.sharedctypes.Value('i', 0)
+	failed_process_hosts = multiprocessing.sharedctypes.Value('i', 0)
 	got_sigint = multiprocessing.sharedctypes.Value('i', 0)
 
 	procs_list = []
@@ -372,7 +430,7 @@ if __name__ == '__main__':
 		host_queue.put('*STOP*') # enqueue a marker which terminates the child at the end
 		p = Process(target=worker, args=(
 			host_queue, max_host_len, counter_lock, processed_hosts,
-			zero_ec_hosts, nonzero_ec_hosts, failed_ssh_hosts, got_sigint
+			zero_ec_hosts, nonzero_ec_hosts, failed_process_hosts, got_sigint, build_command, program
 		))
 		p.start()
 		procs_list.append(p)
@@ -393,8 +451,9 @@ if __name__ == '__main__':
 
 	if not settings.noheader:
 		print()
-		print('  Done. %d hosts processed (ok/non-ok/ssh-failed = %d/%d/%d).' % (
-			processed_hosts.value, zero_ec_hosts.value, nonzero_ec_hosts.value, failed_ssh_hosts.value))
+		print('  Done. %d hosts processed (ok/non-ok/%s-failed = %d/%d/%d).' % (
+			processed_hosts.value, program.lower(), zero_ec_hosts.value, nonzero_ec_hosts.value,
+			failed_process_hosts.value))
 
 	# some paranoid sanity checks follow
 	if processed_hosts.value != host_count:
@@ -403,8 +462,8 @@ if __name__ == '__main__':
 			(processed_hosts.value, host_count)
 		)
 
-	if (zero_ec_hosts.value + nonzero_ec_hosts.value + failed_ssh_hosts.value) != host_count:
+	if (zero_ec_hosts.value + nonzero_ec_hosts.value + failed_process_hosts.value) != host_count:
 		raise Exception('ERROR: Sanity check failed. Count sum of hosts info doesn\'t equal host count')
 
-	if failed_ssh_hosts.value or (nonzero_ec_hosts.value and not settings.ignexit):
+	if failed_process_hosts.value or (nonzero_ec_hosts.value and not settings.ignexit):
 		sys.exit(1)
