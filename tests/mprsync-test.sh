@@ -56,6 +56,8 @@ function check_status() {
 SSH_VERSION="$("$REPO_DIR/mpssh.py" --version)"
 VERSION="${SSH_VERSION#MPSSH.py }"
 check_output "MPRSYNC.py $VERSION" "$MPRSYNC" -V
+check_status 0 "mprsync.py -f hosts.txt pull -av -- '/etc/passwd*' ./backup/" "$MPRSYNC" --help
+check_status 0 'mprsync.py -f hosts.txt pull -av -- /etc/{passwd,passwd-} ./backup/' "$MPRSYNC" --help
 
 MPRSYNC_TEST_PRINT_RSH=1 check_status 0 'atlas -> RSYNC_RSH=<ssh -o BatchMode=yes>' \
 	"$MPRSYNC" "${COMMON[@]}" push -- src /remote/

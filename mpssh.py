@@ -38,19 +38,29 @@ def invoked_program():
 		sys.exit(f'ERROR: Unknown invocation name {name!r}. Invoke as mpssh.py or mprsync.py.')
 	return programs[name]
 
+class RsyncHelpFormatter(argparse.ArgumentDefaultsHelpFormatter, argparse.RawDescriptionHelpFormatter):
+	pass
+
 def usage_and_parse_argv(program):
 	#
 	# NOTE: If you change anything here, update the UsageHelp Wiki page.
 	#
 
-	parser = argparse.ArgumentParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+	formatter = argparse.ArgumentDefaultsHelpFormatter if program == 'SSH' else RsyncHelpFormatter
+	parser = argparse.ArgumentParser(formatter_class=formatter)
 	if program == 'SSH':
 		parser.description = 'Executes an SSH command simulatenously on many hosts.'
 		exit_codes = 'remote command exit codes'
 	else:
 		parser.description = 'Transfers files with rsync between the local machine and many hosts.'
 		parser.usage = '%(prog)s -f FILE [options] {push,pull} [rsync options] -- SOURCE [SOURCE ...] DESTINATION'
-		parser.epilog = 'Use exactly one -- before the paths. Pulls write into DESTINATION/HOST/.'
+		parser.epilog = (
+			'Use exactly one -- before the paths. Pulls write into DESTINATION/HOST/.\n\n'
+			'Quote wildcards (*, ?, [...]) so they expand on each REMOTE host.\n'
+			"  %(prog)s -f hosts.txt pull -av -- '/etc/passwd*' ./backup/\n\n"
+			'Leave braces unquoted so Bash generates multiple source paths LOCALLY.\n'
+			'  %(prog)s -f hosts.txt pull -av -- /etc/{passwd,passwd-} ./backup/'
+		)
 		exit_codes = 'rsync exit codes'
 
 	parser.add_argument('-f', '--file', help='name of the file with the list of hosts',
