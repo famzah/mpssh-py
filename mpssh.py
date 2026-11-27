@@ -247,6 +247,10 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 		sys.exit(1) # by default: exit silently => it won't be nice to see hundreds of errors by every worker
 	signal.signal(signal.SIGINT, signal_handler)
 
+	command_env = None
+	if program == 'rsync' and 'RSYNC_RSH' not in os.environ:
+		command_env = dict(os.environ, RSYNC_RSH='ssh -o BatchMode=yes')
+
 	for host in iter(input.get, '*STOP*'):
 		debug(2, 'worker', 'Begin processing (host: %s)' % host)
 		with counter_lock:
@@ -255,8 +259,10 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 
 		cmd = build_command(host)
 		if settings.dry_run:
-			print_host_output(max_host_len, host, get_separator('OUT'),
-				' '.join(shlex.quote(arg) for arg in cmd))
+			preview = ' '.join(shlex.quote(arg) for arg in cmd)
+			if command_env is not None:
+				preview = 'RSYNC_RSH=%s %s' % (shlex.quote(command_env['RSYNC_RSH']), preview)
+			print_host_output(max_host_len, host, get_separator('OUT'), preview)
 			with counter_lock:
 				zero_ec_hosts.value += 1
 			continue
@@ -269,7 +275,7 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 				stdin=DEVNULL, stdout=PIPE, stderr=PIPE,
 				preexec_fn=None, close_fds=False,
 				shell=False,
-				cwd=None, env=None,
+				cwd=None, env=command_env,
 				universal_newlines=False, startupinfo=None, creationflags=0
 			)
 		except OSError as e: # http://docs.python.org/2/tutorial/errors.html

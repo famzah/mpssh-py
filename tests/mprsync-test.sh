@@ -15,11 +15,15 @@ fi
 if [[ "${MPRSYNC_TEST_STATUS:-0}" == killed ]]; then
 	kill -KILL "$$"
 fi
+if [[ "${MPRSYNC_TEST_PRINT_RSH:-0}" == 1 ]]; then
+	printf 'RSYNC_RSH=<%s>\n' "${RSYNC_RSH-}"
+fi
 printf '<%s>\n' "$@"
 exit "${MPRSYNC_TEST_STATUS:-0}"
 EOF
 chmod +x "$TEST_DIR/rsync"
 export PATH="$TEST_DIR:$PATH"
+unset RSYNC_RSH
 
 printf '%s\n' atlas > "$TEST_DIR/one-host"
 printf '%s\n' atlas betax > "$TEST_DIR/two-hosts"
@@ -52,6 +56,11 @@ function check_status() {
 SSH_VERSION="$("$REPO_DIR/mpssh.py" --version)"
 VERSION="${SSH_VERSION#MPSSH.py }"
 check_output "MPRSYNC.py $VERSION" "$MPRSYNC" -V
+
+MPRSYNC_TEST_PRINT_RSH=1 check_status 0 'atlas -> RSYNC_RSH=<ssh -o BatchMode=yes>' \
+	"$MPRSYNC" "${COMMON[@]}" push -- src /remote/
+RSYNC_RSH='ssh -p 2222' MPRSYNC_TEST_PRINT_RSH=1 check_status 0 'atlas -> RSYNC_RSH=<ssh -p 2222>' \
+	"$MPRSYNC" "${COMMON[@]}" push -- src /remote/
 
 check_output "$(cat <<EOF
 MPRSYNC.py - Mass parallel rsync in Python (Version $VERSION)
@@ -150,7 +159,9 @@ atlas     -> <./b:k/atlas/>
 EOF
 )" "$MPRSYNC" "${COMMON[@]}" -f "$TEST_DIR/ipv6-hosts" pull -- './we:ird' /r/ok './b:k'
 
-MPRSYNC_TEST_STATUS=23 check_output "atlas -> rsync -- './local file' deploy@atlas:/remote/" \
+MPRSYNC_TEST_STATUS=23 check_output "atlas -> RSYNC_RSH='ssh -o BatchMode=yes' rsync -- './local file' deploy@atlas:/remote/" \
+	"$MPRSYNC" "${COMMON[@]}" --maxlen 200 --dry-run push -- './local file' /remote/
+RSYNC_RSH='ssh -p 2222' MPRSYNC_TEST_STATUS=23 check_output "atlas -> rsync -- './local file' deploy@atlas:/remote/" \
 	"$MPRSYNC" "${COMMON[@]}" --dry-run push -- './local file' /remote/
 check_output "atlas -> /missing/ssh '-o NumberOfPasswordPrompts=0' deploy@atlas 'echo a b'" \
 	"$REPO_DIR/mpssh.py" "${COMMON[@]}" -S /missing/ssh --dry-run 'echo a b'
@@ -199,7 +210,7 @@ fi
 ln -s "$REPO_DIR/mpssh.py" "$TEST_DIR/unknown.py"
 check_status 1 'Unknown invocation name' "$TEST_DIR/unknown.py" --help
 ln -s "$MPRSYNC" "$TEST_DIR/mprsync"
-check_output "atlas -> rsync -- s $(id -run)@atlas:d" \
+check_output "atlas -> RSYNC_RSH='ssh -o BatchMode=yes' rsync -- s $(id -run)@atlas:d" \
 	"$TEST_DIR/mprsync" "${DEFAULTS[@]}" --noheader --maxlen 200 --dry-run push -- s d
 
 function check_real_rsync() (

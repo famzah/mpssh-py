@@ -28,7 +28,9 @@ Review the [Wiki pages](https://github.com/famzah/mpssh-py/wiki) for more info.
 ./mprsync.py -f hosts.txt -u deploy pull -av -- /remote/{a,b} ./backup/
 ```
 
-Put the shared options before `push` or `pull` and any native rsync options after it. Use exactly one standalone `--` before the sources and destination, even when supplying zero rsync options. `mprsync.py` uses rsync's defaults. To configure the transport, use rsync's `--rsh` or `~/.ssh/config`. The `--sshbin` and `--sshopt` options belong to `mpssh.py`.
+Put the shared options before `push` or `pull` and any native rsync options after it. Use exactly one standalone `--` before the sources and destination, even when supplying zero rsync options. `mprsync.py` uses rsync's transfer defaults.
+
+The default transport is `ssh -o BatchMode=yes`, which disables SSH prompts. `mprsync.py` sets it through the rsync subprocess's `RSYNC_RSH` environment variable. An existing `RSYNC_RSH` takes precedence over the default, and rsync's `-e` or `--rsh` takes precedence over both. Use `~/.ssh/config` for host-specific SSH settings. The `--sshbin` and `--sshopt` options belong to `mpssh.py`.
 
 If a source or destination contains a colon before its first slash, prefix it with `./` (for example, `./report:2026`) or use an absolute path. `mprsync.py` rejects the ambiguous form because rsync can interpret it as a host or daemon address.
 
@@ -38,7 +40,7 @@ Push uses the same remote destination on every host. Pull uses a separate `<dest
 
 ## Preview commands
 
-Both commands support `--dry-run` to print the generated command for each host. For `mprsync.py`, place it before the direction to preview commands locally, or after the direction to pass it to rsync for a transfer preview.
+Both commands support `--dry-run` to print the generated command for each host. For `mprsync.py`, place it before the direction to preview commands locally, including the `RSYNC_RSH` assignment when the default is supplied. Place it after the direction to pass it to rsync for a transfer preview.
 
 ```sh
 ./mpssh.py -f hosts.txt --dry-run 'uptime'
