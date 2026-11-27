@@ -5,9 +5,16 @@ REPO_DIR="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 MPRSYNC="$REPO_DIR/mprsync.py"
 TEST_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$TEST_DIR"' EXIT
+ORIGINAL_PATH="$PATH"
 
 cat > "$TEST_DIR/rsync" <<'EOF'
 #!/bin/bash
+if [[ -n "${MPRSYNC_TEST_CALL_LOG:-}" ]]; then
+	: > "$MPRSYNC_TEST_CALL_LOG"
+fi
+if [[ "${MPRSYNC_TEST_STATUS:-0}" == killed ]]; then
+	kill -KILL "$$"
+fi
 printf '<%s>\n' "$@"
 exit "${MPRSYNC_TEST_STATUS:-0}"
 EOF
@@ -16,7 +23,9 @@ export PATH="$TEST_DIR:$PATH"
 
 printf '%s\n' atlas > "$TEST_DIR/one-host"
 printf '%s\n' atlas betax > "$TEST_DIR/two-hosts"
-COMMON=(--noheader --delay 0 -p 1 -u deploy -f "$TEST_DIR/one-host")
+printf '%s\n' '::1' '[fe80::2]' atlas > "$TEST_DIR/ipv6-hosts"
+DEFAULTS=(--delay 0 -p 1 -f "$TEST_DIR/one-host")
+COMMON=(--noheader "${DEFAULTS[@]}" -u deploy)
 
 function check_output() {
 	local EXPECTED="$1" ACTUAL
@@ -26,14 +35,38 @@ function check_output() {
 }
 
 function check_status() {
-	local EXPECTED="$1" STATUS=0 OUTPUT
-	shift
+	local EXPECTED="$1" MESSAGE="$2" STATUS=0 OUTPUT
+	shift 2
 	OUTPUT="$("$@" 2>&1)" || STATUS=$?
-	if [ "$STATUS" -ne "$EXPECTED" ]; then
-		printf 'Expected exit status %s, got %s for %s\n%s\n' "$EXPECTED" "$STATUS" "$*" "$OUTPUT" >&2
+	if [[ "$STATUS" -ne "$EXPECTED" || "$OUTPUT" != *"$MESSAGE"* ]]; then
+		printf 'Expected exit status %s and output containing <%s> for %s\nGot exit status %s and output:\n%s\n' \
+			"$EXPECTED" "$MESSAGE" "$*" "$STATUS" "$OUTPUT" >&2
 		exit 1
 	fi
 }
+
+SSH_VERSION="$("$REPO_DIR/mpssh.py" --version)"
+VERSION="${SSH_VERSION#MPSSH.py }"
+check_output "MPRSYNC.py $VERSION" "$MPRSYNC" -V
+
+check_output "$(cat <<EOF
+MPRSYNC.py - Mass parallel rsync in Python (Version $VERSION)
+(c) 2013 Ivan Zahariev <famzah>
+
+  [*] read (1) hosts from the list
+  [*] rsync push ['src'] to '/remote/' as user "deploy"
+  [*] spawning 1 parallel rsync sessions
+
+atlas -> <-av>
+atlas -> <-->
+atlas -> <src>
+atlas -> <deploy@atlas:/remote/>
+atlas =: rsync exit code 0
+
+  Done. 1 hosts processed (ok/non-ok/rsync-failed = 1/0/0).
+EOF
+)" "$MPRSYNC" "${DEFAULTS[@]}" -u deploy --zeroexit push -av -- src /remote/
+check_status 0 "  [*] rsync options: ['-av']" "$MPRSYNC" "${DEFAULTS[@]}" -u deploy -v push -av -- src /remote/
 
 check_output "$(cat <<'EOF'
 atlas -> <-S>
@@ -63,22 +96,156 @@ EOF
 )" python3 "$MPRSYNC" "${COMMON[@]}" -f "$TEST_DIR/two-hosts" pull -av --exclude '*.tmp' -- \
 	/remote/{a,b} './backup path/'
 
+check_output "$(cat <<'EOF'
+atlas -> <-av>
+atlas -> <--dry-run>
+atlas -> <-e>
+atlas -> <ssh>
+atlas -> <-u>
+atlas -> <-l>
+atlas -> <-H>
+atlas -> <-p>
+atlas -> <-D>
+atlas -> <-v>
+atlas -> <-E>
+atlas -> <-f>
+atlas -> <x>
+atlas -> <--del>
+atlas -> <-V>
+atlas -> <--delay=3>
+atlas -> <-->
+atlas -> <deploy@atlas:/remote/a>
+atlas -> <./backup/atlas/>
+EOF
+)" "$MPRSYNC" "${COMMON[@]}" pull -av --dry-run -e ssh -u -l -H -p -D -v -E -f x --del -V --delay=3 -- \
+	/remote/a ./backup
+
+check_output "$(cat <<'EOF'
+atlas -> <-->
+atlas -> <./a:b>
+atlas -> <dir/c:d>
+atlas -> </abs:x>
+atlas -> <./host::mod>
+atlas -> <deploy@atlas:./dst:y>
+EOF
+)" "$MPRSYNC" "${COMMON[@]}" push -- 'a:b' 'dir/c:d' '/abs:x' 'host::mod' 'dst:y'
+
+check_output "$(cat <<'EOF'
+::1       -> <-->
+::1       -> <deploy@[::1]:./we:ird>
+::1       -> <deploy@[::1]:/r/ok>
+::1       -> <./b:k/::1/>
+[fe80::2] -> <-->
+[fe80::2] -> <deploy@[fe80::2]:./we:ird>
+[fe80::2] -> <deploy@[fe80::2]:/r/ok>
+[fe80::2] -> <./b:k/[fe80::2]/>
+atlas     -> <-->
+atlas     -> <deploy@atlas:./we:ird>
+atlas     -> <deploy@atlas:/r/ok>
+atlas     -> <./b:k/atlas/>
+EOF
+)" "$MPRSYNC" "${COMMON[@]}" -f "$TEST_DIR/ipv6-hosts" pull -- 'we:ird' /r/ok 'b:k'
+
 MPRSYNC_TEST_STATUS=23 check_output "atlas -> rsync -- './local file' deploy@atlas:/remote/" \
 	"$MPRSYNC" "${COMMON[@]}" --dry-run push -- './local file' /remote/
 check_output "atlas -> /missing/ssh '-o NumberOfPasswordPrompts=0' deploy@atlas 'echo a b'" \
 	"$REPO_DIR/mpssh.py" "${COMMON[@]}" -S /missing/ssh --dry-run 'echo a b'
 
-MPRSYNC_TEST_STATUS=23 check_status 1 "$MPRSYNC" "${COMMON[@]}" push -- source destination
-MPRSYNC_TEST_STATUS=23 check_status 0 "$MPRSYNC" "${COMMON[@]}" --ignexit push -- source destination
-PATH="$TEST_DIR/missing" check_status 1 "$MPRSYNC" "${COMMON[@]}" --ignexit push -- source destination
+for STATUS in 23 255; do
+	MPRSYNC_TEST_STATUS="$STATUS" check_status 1 "atlas =: rsync exit code $STATUS" \
+		"$MPRSYNC" "${COMMON[@]}" push -- source destination
+	MPRSYNC_TEST_STATUS="$STATUS" check_output 'atlas -> <-->
+atlas -> <source>
+atlas -> <deploy@atlas:destination>' "$MPRSYNC" "${COMMON[@]}" --ignexit push -- source destination
+done
+MPRSYNC_TEST_STATUS=killed check_status 1 'atlas =: rsync killed with signal 9' \
+	"$MPRSYNC" "${COMMON[@]}" --ignexit push -- source destination
+PATH="$TEST_DIR/missing" check_status 1 'exec(rsync) error(2)' \
+	"$MPRSYNC" "${COMMON[@]}" --ignexit push -- source destination
 
-check_status 2 "$MPRSYNC" "${COMMON[@]}" push source destination
-check_status 2 "$MPRSYNC" "${COMMON[@]}" pull -- source -- destination
-check_status 2 "$MPRSYNC" "${COMMON[@]}" pull -- destination
-check_status 2 "$MPRSYNC" "${COMMON[@]}" -S /bin/true push -- source destination
-check_status 2 "$MPRSYNC" "${COMMON[@]}" --sshopt a push -- source destination
+SEPARATOR_ERROR='expected exactly one -- before the source and destination paths'
+PATHS_ERROR='provide at least one source and a destination after --'
+check_status 2 "$SEPARATOR_ERROR" "$MPRSYNC" "${COMMON[@]}" push source destination
+check_status 2 "$SEPARATOR_ERROR" "$MPRSYNC" "${COMMON[@]}" pull -- source -- destination
+check_status 2 "$PATHS_ERROR" "$MPRSYNC" "${COMMON[@]}" pull -- destination
+check_status 2 "$PATHS_ERROR" "$MPRSYNC" "${COMMON[@]}" push -- source ''
+check_status 2 "$PATHS_ERROR" "$MPRSYNC" "${COMMON[@]}" push --
+check_status 2 'argument direction' "$MPRSYNC" "${COMMON[@]}" sync -- source destination
+check_status 2 'arguments are required: direction' "$MPRSYNC" "${COMMON[@]}" -- source destination
+check_status 2 'unrecognized arguments: -S=' "$MPRSYNC" "${COMMON[@]}" -S=/bin/true push -- source destination
+check_status 2 'unrecognized arguments: --sshopt=' "$MPRSYNC" "${COMMON[@]}" --sshopt=a push -- source destination
+
+for HOST in . .. a/b /etc; do
+	printf '%s\n' atlas "$HOST" > "$TEST_DIR/invalid-hosts"
+	MPRSYNC_TEST_CALL_LOG="$TEST_DIR/rsync-called" check_status 1 "Invalid rsync host '$HOST'" \
+		"$MPRSYNC" "${COMMON[@]}" -f "$TEST_DIR/invalid-hosts" pull -- source backup
+done
+printf 'atlas\nbad\0host\n' > "$TEST_DIR/invalid-hosts"
+MPRSYNC_TEST_CALL_LOG="$TEST_DIR/rsync-called" check_status 1 'Invalid rsync host' \
+	"$MPRSYNC" "${COMMON[@]}" -f "$TEST_DIR/invalid-hosts" pull -- source backup
+if [[ -e "$TEST_DIR/rsync-called" ]]; then
+	printf 'rsync ran with an invalid host list\n' >&2
+	exit 1
+fi
 
 ln -s "$REPO_DIR/mpssh.py" "$TEST_DIR/unknown.py"
-check_status 1 "$TEST_DIR/unknown.py" --help
+check_status 1 'Unknown invocation name' "$TEST_DIR/unknown.py" --help
+ln -s "$MPRSYNC" "$TEST_DIR/mprsync"
+check_output "atlas -> rsync -- s $(id -run)@atlas:d" \
+	"$TEST_DIR/mprsync" "${DEFAULTS[@]}" --noheader --maxlen 200 --dry-run push -- s d
+
+function check_real_rsync() (
+	mkdir "$TEST_DIR/integration"
+	cd "$TEST_DIR/integration"
+	cat > ./local-rsh <<'EOF'
+#!/bin/bash
+set -eu
+if [[ "$1" == -l ]]; then
+	shift 2
+fi
+cd -- "remote/$1"
+shift
+# Interpret rsync's generated server command as a remote login shell would.
+exec /bin/sh -c "$*"
+EOF
+	chmod +x ./local-rsh
+	printf '%s\n' atlas ::1 > hosts
+	PUSH_FILES=(plain 'with space' 'with:colon')
+	for FILE in "${PUSH_FILES[@]}"; do
+		printf 'pushed %s\n' "$FILE" > "$FILE"
+	done
+	for HOST in atlas ::1; do
+		mkdir -p "remote/$HOST/incoming" "remote/$HOST/outgoing"
+		printf 'from %s\n' "$HOST" > "remote/$HOST/source:one"
+		printf 'second file from %s\n' "$HOST" > "remote/$HOST/outgoing/two"
+	done
+	mkdir 'backup:files'
+	REAL_OPTS=(--noheader --delay 0 -p 2 -u deploy -f hosts)
+	TRANSFER_OPTS=(-a --rsh ./local-rsh)
+	"$MPRSYNC" "${REAL_OPTS[@]}" push "${TRANSFER_OPTS[@]}" -- "${PUSH_FILES[@]}" incoming/
+	"$MPRSYNC" "${REAL_OPTS[@]}" pull "${TRANSFER_OPTS[@]}" -- 'source:one' outgoing/two 'backup:files/'
+	for HOST in atlas ::1; do
+		for FILE in "${PUSH_FILES[@]}"; do
+			diff -u "$FILE" "remote/$HOST/incoming/$FILE"
+		done
+		diff -u "remote/$HOST/source:one" "backup:files/$HOST/source:one"
+		diff -u "remote/$HOST/outgoing/two" "backup:files/$HOST/two"
+	done
+	check_status 1 'rsync exit code 11' \
+		"$MPRSYNC" "${REAL_OPTS[@]}" pull "${TRANSFER_OPTS[@]}" -- 'source:one' missing/
+	if [[ "$(rsync --help)" == *--mkpath* ]]; then
+		"$MPRSYNC" "${REAL_OPTS[@]}" pull "${TRANSFER_OPTS[@]}" --mkpath -- 'source:one' missing/
+		for HOST in atlas ::1; do
+			diff -u "remote/$HOST/source:one" "missing/$HOST/source:one"
+		done
+	fi
+)
+
+export PATH="$ORIGINAL_PATH"
+if command -v rsync >/dev/null; then
+	check_real_rsync
+else
+	echo 'Skipping mprsync integration tests (rsync unavailable)'
+fi
 
 echo 'mprsync tests passed'
