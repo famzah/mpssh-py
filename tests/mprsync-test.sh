@@ -28,10 +28,14 @@ DEFAULTS=(--delay 0 -p 1 -f "$TEST_DIR/one-host")
 COMMON=(--noheader "${DEFAULTS[@]}" -u deploy)
 
 function check_output() {
-	local EXPECTED="$1" ACTUAL
+	local EXPECTED="$1" ACTUAL STATUS=0 SAME=1
 	shift
-	ACTUAL="$("$@")"
-	diff -u <(printf '%s\n' "$EXPECTED") <(printf '%s\n' "$ACTUAL")
+	ACTUAL="$("$@")" || STATUS=$?
+	diff -u <(printf '%s\n' "$EXPECTED") <(printf '%s\n' "$ACTUAL") >&2 || SAME=0
+	if [[ "$STATUS" -ne 0 || "$SAME" -ne 1 ]]; then
+		printf 'Expected exit status 0 and the expected output for %s\nGot exit status %s\n' "$*" "$STATUS" >&2
+		exit 1
+	fi
 }
 
 function check_status() {
