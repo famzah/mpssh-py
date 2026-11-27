@@ -58,7 +58,7 @@ def usage_and_parse_argv(program):
 			'Use exactly one -- before the paths. Pulls write into DESTINATION/HOST/.\n\n'
 			'Quote wildcards (*, ?, [...]) so they expand on each REMOTE host.\n'
 			"  %(prog)s -f hosts.txt pull -av -- '/etc/passwd*' ./backup/\n\n"
-			'Leave braces unquoted so Bash generates multiple source paths LOCALLY.\n'
+			'Bash expands unquoted braces into separate paths without checking local files.\n'
 			'  %(prog)s -f hosts.txt pull -av -- /etc/{passwd,passwd-} ./backup/'
 		)
 		exit_codes = 'rsync exit codes'
