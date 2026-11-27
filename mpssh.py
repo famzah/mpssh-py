@@ -405,3 +405,6 @@ if __name__ == '__main__':
 
 	if (zero_ec_hosts.value + nonzero_ec_hosts.value + failed_ssh_hosts.value) != host_count:
 		raise Exception('ERROR: Sanity check failed. Count sum of hosts info doesn\'t equal host count')
+
+	if failed_ssh_hosts.value or (nonzero_ec_hosts.value and not settings.ignexit):
+		sys.exit(1)

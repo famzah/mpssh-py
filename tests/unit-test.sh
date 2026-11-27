@@ -11,6 +11,25 @@ DEF_OPT='--delay 0'
 
 LUSER="$1" ; shift
 
+function utest_status() {
+	local EXPECTED="$1"
+	shift
+	local STATUS=0
+
+	echo "Test: exit status $EXPECTED ($*)"
+	"$MPSSH_BIN" $DEF_OPT --noheader -f ./fakehosts.txt "$@" /bin/true >/dev/null || STATUS=$?
+	if [ "$STATUS" -ne "$EXPECTED" ]; then
+		echo "Expected exit status $EXPECTED, got $STATUS" >&2
+		exit 1
+	fi
+}
+
+utest_status 0 -S /bin/true
+utest_status 1 -S /bin/false
+utest_status 0 -S /bin/false --ignexit
+utest_status 1 -S /
+utest_status 1 -S / --ignexit
+
 function utest() {
 	local ID="$1"
 	local MPSSH_OPT="$2"
