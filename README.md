@@ -1,4 +1,4 @@
-`mpssh.py` executes an SSH command simultaneously on many hosts. With `mprsync.py`, you can also securely transfer files to or from many hosts in parallel using rsync over SSH. Both commands read the list of hosts from a file. You need to be able to authenticate to those hosts without prompts, for example with public key authentication or Kerberos.
+`mpssh.py` executes an SSH command simultaneously on many hosts. You can also use it to securely transfer files to or from many hosts in parallel using `rsync` over SSH. The list of hosts is read from a file. You need to be able to authenticate to those hosts without prompts, for example with public key authentication or Kerberos.
 
 ## Parallel SSH command execution
 
@@ -14,31 +14,33 @@ The behavior of `mpssh.py` can be altered by various command-line options.
 
 ## Parallel file transfers
 
-`mprsync.py` transfers files to or from the hosts in the same kind of host list. It requires rsync on the local and remote machines. In the repository, `mprsync.py` is a symlink to `mpssh.py`. For a standalone installation, save the script as `mpssh.py` or `mpssh` for SSH, or as `mprsync.py` or `mprsync` for rsync.
+Use `push` to send files to the hosts or `pull` to fetch files from them. Both require `rsync` on the local and remote machines. Run `mpssh.py push --help` or `mpssh.py pull --help` for transfer usage.
 
 ```sh
-./mprsync.py -f hosts.txt -u deploy push -av -- ./local/{a,b} /remote/
-./mprsync.py -f hosts.txt -u deploy pull -av -- /remote/{a,b} ./backup/
+./mpssh.py -f hosts.txt -u deploy push -av -- ./local/{a,b} /remote/
+./mpssh.py -f hosts.txt -u deploy pull -av -- /remote/{a,b} ./backup/
 ```
 
-Put the shared options before `push` or `pull` and any native rsync options after it. Use exactly one standalone `--` before the sources and destination, even when supplying zero rsync options. `mprsync.py` uses rsync's transfer defaults.
+Put `mpssh.py` options before `push` or `pull` and `rsync` options after the direction. Use exactly one standalone `--` before the sources and destination, even when supplying zero `rsync` options. `mpssh.py` uses `rsync`'s transfer defaults.
 
-The default transport is `ssh -o BatchMode=yes`, which disables SSH prompts. `mprsync.py` sets it through the rsync subprocess's `RSYNC_RSH` environment variable. An existing `RSYNC_RSH` takes precedence over the default, and rsync's `-e` or `--rsh` takes precedence over both. Use `~/.ssh/config` for host-specific SSH settings. The `--sshbin` and `--sshopt` options belong to `mpssh.py`.
+The command names `push` and `pull` are reserved for `rsync`. To run a remote command with either name, specify its full path, such as `/usr/local/bin/push`.
 
-If a source or destination contains a colon before its first slash, prefix it with `./` (for example, `./report:2026`) or use an absolute path. `mprsync.py` rejects the ambiguous form because rsync can interpret it as a host or daemon address.
+The default transport is `ssh -o BatchMode=yes`, which disables SSH prompts. `mpssh.py` sets it through the `rsync` subprocess's `RSYNC_RSH` environment variable. An existing `RSYNC_RSH` takes precedence over the default, and `rsync`'s `-e` or `--rsh` takes precedence over both. Use `~/.ssh/config` for host-specific SSH settings. The `--sshbin` and `--sshopt` options are unavailable for `rsync` transfers.
 
-Push uses the same remote destination on every host. Pull uses a separate `<destination>/<host>/` directory per host. Create the base directory before pulling, or pass rsync's `--mkpath` on versions that support it.
+If a source or destination contains a colon before its first slash, prefix it with `./` (for example, `./report:2026`) or use an absolute path. `mpssh.py` rejects the ambiguous form because `rsync` can interpret it as a host or daemon address.
 
-`mprsync.py` exits with status `1` if any transfer fails. `--ignexit` suppresses per-host rsync exit codes and ignores them in the overall status. Launch errors and signal termination still cause failure.
+Push uses the same remote destination on every host. Pull uses a separate `<destination>/<host>/` directory per host. Create the base directory before pulling, or pass `rsync`'s `--mkpath` on versions that support it.
+
+`mpssh.py` exits with status `1` if any transfer fails. `--ignexit` suppresses per-host `rsync` exit codes and ignores them in the overall status. Launch errors and signal termination still cause failure.
 
 ## Preview commands
 
-Both commands support `--dry-run` to print the generated command for each host. For `mprsync.py`, place it before the direction to preview commands locally, including the `RSYNC_RSH` assignment when the default is supplied. Place it after the direction to pass it to rsync for a transfer preview.
+Use `--dry-run` to print the generated command for each host. For transfers, place it before `push` or `pull` to preview commands locally, including the `RSYNC_RSH` assignment when the default is supplied. Place it after the direction to pass it to `rsync` for a transfer preview.
 
 ```sh
 ./mpssh.py -f hosts.txt --dry-run 'uptime'
-./mprsync.py -f hosts.txt --dry-run pull -av -- /remote/a ./backup/
-./mprsync.py -f hosts.txt pull -av --dry-run -- /remote/a ./backup/
+./mpssh.py -f hosts.txt --dry-run pull -av -- /remote/a ./backup/
+./mpssh.py -f hosts.txt pull -av --dry-run -- /remote/a ./backup/
 ```
 
 ## About `mpssh.py`

@@ -30,64 +30,56 @@ if __name__ == '__main__' and sys.platform == 'linux':
 
 settings = None
 print_lock = Lock()
+RSYNC_DIRECTIONS = ('push', 'pull')
 
-def invoked_program():
-	name = os.path.basename(sys.argv[0])
-	programs = {'mpssh': 'SSH', 'mpssh.py': 'SSH', 'mprsync': 'rsync', 'mprsync.py': 'rsync'}
-	if name not in programs:
-		sys.exit(f'ERROR: Unknown invocation name {name!r}. Invoke as mpssh.py or mprsync.py.')
-	return programs[name]
-
-class RsyncHelpFormatter(argparse.ArgumentDefaultsHelpFormatter, argparse.RawDescriptionHelpFormatter):
+class HelpFormatter(argparse.ArgumentDefaultsHelpFormatter, argparse.RawDescriptionHelpFormatter):
 	pass
 
-def usage_and_parse_argv(program):
+def argument_parser(*, ssh_options=True, require_host_file=True):
 	#
 	# NOTE: If you change anything here, update the UsageHelp Wiki page.
 	#
 
-	formatter = argparse.ArgumentDefaultsHelpFormatter if program == 'SSH' else RsyncHelpFormatter
-	parser = argparse.ArgumentParser(formatter_class=formatter)
-	if program == 'SSH':
-		parser.description = 'Executes an SSH command simulatenously on many hosts.'
-		exit_codes = 'remote command exit codes'
-	else:
-		parser.description = 'Transfers files with rsync between the local machine and many hosts.'
-		parser.usage = '%(prog)s -f FILE [options] {push,pull} [rsync options] -- SOURCE [SOURCE ...] DESTINATION'
-		parser.epilog = (
-			'Use exactly one -- before the paths. Pulls write into DESTINATION/HOST/.\n\n'
-			'Quote wildcards (*, ?, [...]) so they expand on each REMOTE host.\n'
-			"  %(prog)s -f hosts.txt pull -av -- '/etc/passwd*' ./backup/\n\n"
-			'Bash expands unquoted braces into separate paths without checking local files.\n'
-			'  %(prog)s -f hosts.txt pull -av -- /etc/{passwd,passwd-} ./backup/'
-		)
-		exit_codes = 'rsync exit codes'
-
+	parser = argparse.ArgumentParser(formatter_class=HelpFormatter)
+	parser.description = 'Transfers files with rsync over SSH on many hosts.'
+	parser.usage = '%(prog)s -f FILE [options] {push,pull} [rsync options] -- SOURCE [SOURCE ...] DESTINATION'
+	if ssh_options:
+		parser.description = 'Executes SSH commands and transfers files with rsync over SSH on many hosts.'
+		parser.usage = '%(prog)s -f FILE [options] COMMAND\n       ' + parser.usage
+	parser.epilog = (
+		'push and pull are reserved for rsync. Use a full path to run either over SSH.\n'
+		'Use exactly one -- before the transfer paths. Pulls write into DESTINATION/HOST/.\n\n'
+		'  %(prog)s -f hosts.txt push -av -- ./local/ /remote/\n\n'
+		'Quote wildcards (*, ?, [...]) so they expand on each REMOTE host.\n'
+		"  %(prog)s -f hosts.txt pull -av -- '/etc/passwd*' ./backup/\n\n"
+		'Bash expands unquoted braces into separate paths without checking local files.\n'
+		'  %(prog)s -f hosts.txt pull -av -- /etc/{passwd,passwd-} ./backup/'
+	)
 	parser.add_argument('-f', '--file', help='name of the file with the list of hosts',
-		default=None, required=True, type=str)
+		default=None, required=require_host_file, type=str)
 	#parser.add_argument('-o', '--outdir', help='save the remote output in this directory',
 	#	default=None, required=False, type=str)
-	parser.add_argument('-d', '--delay', help='delay between each %s fork' % program,
+	parser.add_argument('-d', '--delay', help='delay between each SSH or rsync fork',
 		default=50, required=False, type=int, metavar='MSEC')
-	parser.add_argument('-e', '--zeroexit', help='print also zero %s' % exit_codes,
+	parser.add_argument('-e', '--zeroexit', help='print zero exit codes too',
 		action='store_true', required=False)
-	parser.add_argument('-E', '--ignexit', help='ignore non-zero %s' % exit_codes,
+	parser.add_argument('-E', '--ignexit', help='ignore non-zero remote command or rsync exit codes',
 		action='store_true', required=False)
 	parser.add_argument('-b', '--badchars-ok', help='print non-printable chars',
 		action='store_true', required=False)
 	parser.add_argument('-B', '--silent-badchars', help='do not warn about skipped non-printable chars',
 		action='store_true', required=False)
-	parser.add_argument('-p', '--procs', help='number of parallel %s processes' % program,
+	parser.add_argument('-p', '--procs', help='number of parallel SSH or rsync processes',
 		default=100, required=False, type=int, metavar='NPROC')
 	parser.add_argument('-u', '--user', help='force SSH login as this username',
 		default='use current user', required=False, type=str)
 	parser.add_argument('-l', '--maxlen', help='maximum length of output lines',
 		default=80, required=False, type=int, metavar='CHARS')
-	if program == 'SSH':
-		parser.add_argument('-S', '--sshbin', help='SSH binary path',
+	if ssh_options:
+		parser.add_argument('-S', '--sshbin', help='SSH binary path for command execution',
 			default=which('ssh', '/usr/bin/ssh'), required=False, type=str)
 		parser.add_argument('-O', '--sshopt',
-			help='additional options to pass to SSH; may be specified many times; skip the leading dash',
+			help='additional SSH options for command execution; may be specified many times; skip the leading dash',
 			default=['o NumberOfPasswordPrompts=0'], required=False, type=str, action='append')
 	parser.add_argument('-H', '--noheader', help='do not show the header info',
 		action='store_true', required=False)
@@ -97,17 +89,35 @@ def usage_and_parse_argv(program):
 		action='store_true', required=False)
 	parser.add_argument('--dry-run', help='print the command for each host without executing it',
 		action='store_true')
-	app_name = 'MPSSH.py' if program == 'SSH' else 'MPRSYNC.py'
-	parser.add_argument('-V', '--version', action='version', version='%s %s' % (app_name, prog_version))
-	if program == 'SSH':
-		parser.add_argument('command', help='SSH command to mass-execute', default=None, type=str)
-		args = parser.parse_args()
-		args.sshopt = ['-%s' % option for option in args.sshopt]
-		return args
+	parser.add_argument('-V', '--version', action='version', version='MPSSH.py %s' % prog_version)
+	return parser
 
-	parser.add_argument('direction', choices=('push', 'pull'), help='transfer direction')
-	parser.add_argument('rsync_options', nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
+def usage_and_parse_argv():
 	argv = sys.argv[1:]
+	# Find the command position using the same options as the SSH parser. Leave
+	# everything after it alone, since native rsync flags can use those names too.
+	probe = argument_parser(require_host_file=False)
+	probe.add_argument('command_line', nargs=argparse.REMAINDER, metavar='COMMAND',
+		help='SSH command to mass-execute, or push or pull with transfer paths')
+	prefix, _ = probe.parse_known_args(argv)
+	command_escaped = prefix.command_line[:1] == ['--']
+	command_line = prefix.command_line[1:] if command_escaped else prefix.command_line
+	is_transfer = bool(command_line) and command_line[0] in RSYNC_DIRECTIONS
+	parser = argument_parser(ssh_options=not is_transfer)
+	if not is_transfer:
+		parser.add_argument('command', help='SSH command to mass-execute')
+		args = parser.parse_args(argv)
+		args.sshopt = ['-%s' % option for option in args.sshopt]
+		return 'SSH', args
+
+	if command_escaped:
+		parser.error('put push or pull before --, followed by at least one source and a destination')
+	parser.add_argument('direction', choices=RSYNC_DIRECTIONS, help='transfer direction')
+	parser.add_argument('rsync_options', nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
+	# A standalone help flag shows mpssh usage. Transfer options stay with rsync.
+	if command_line[1:] in (['-h'], ['--help']):
+		parser.print_help()
+		parser.exit()
 	separator = argv.index('--') if '--' in argv else len(argv)
 	args = parser.parse_args(argv[:separator])
 	paths = argv[separator + 1:]
@@ -120,7 +130,7 @@ def usage_and_parse_argv(program):
 			parser.error(f'rsync may interpret {path!r} as a host or daemon address. '
 				f'Use {"./" + path!r} or an absolute path')
 	args.sources, args.destination = paths[:-1], paths[-1]
-	return args
+	return 'rsync', args
 
 def debug(level, sysname, message, pid=None):
 	if not settings.debug:
@@ -375,8 +385,7 @@ if __name__ == '__main__':
 		sys.exit(1)
 	signal.signal(signal.SIGINT, signal_handler)
 
-	program = invoked_program()
-	settings = usage_and_parse_argv(program)
+	program, settings = usage_and_parse_argv()
 	build_command = ssh_command if program == 'SSH' else rsync_command
 
 	# http://docs.python.org/2/library/multiprocessing.html#multiprocessing.Process
@@ -412,7 +421,7 @@ if __name__ == '__main__':
 		if program == 'SSH':
 			print('MPSSH.py - Mass parallel SSH in Python (Version %s)' % prog_version)
 		else:
-			print('MPRSYNC.py - Mass parallel rsync in Python (Version %s)' % prog_version)
+			print('MPSSH.py - Mass parallel rsync in Python (Version %s)' % prog_version)
 		print('(c) 2013 Ivan Zahariev <famzah>')
 		print()
 		print('  [*] read (%d) hosts from the list' % host_count) # Queue.qsize() returns the approximate size
