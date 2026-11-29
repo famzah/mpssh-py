@@ -201,7 +201,7 @@ EOF
 )" "$MPSSH" "${COMMON[@]}" -f "$TEST_DIR/ipv6-hosts" pull -- './we:ird' /r/ok './b:k'
 
 RSYNC_TEST_STATUS=23 check_output "atlas -> rsync -- './local file' deploy@atlas:/remote/" \
-	"$MPSSH" "${COMMON[@]}" --maxlen 200 --dry-run push -- './local file' /remote/
+	"$MPSSH" "${COMMON[@]}" --dry-run push -- './local file' /remote/
 RSYNC_RSH='ssh -p 2222' RSYNC_TEST_STATUS=23 check_output "atlas -> rsync -- './local file' deploy@atlas:/remote/" \
 	"$MPSSH" "${COMMON[@]}" --dry-run push -- './local file' /remote/
 check_output "atlas -> /missing/ssh '-o NumberOfPasswordPrompts=0' deploy@atlas 'echo a b'" \
@@ -210,6 +210,12 @@ check_output "atlas -> /missing/ssh '-o NumberOfPasswordPrompts=0' deploy@atlas 
 	"$MPSSH" "${COMMON[@]}" -S /missing/ssh --dry-run /usr/local/bin/push
 check_output "atlas -> /missing/ssh '-o NumberOfPasswordPrompts=0' push@atlas uptime" \
 	"$MPSSH" "${COMMON[@]}" -u push -S /missing/ssh --dry-run -- uptime
+# Dry-run lines aren't wrapped at --maxlen
+LONG_PATH="/remote/$(printf 'x%.0s' {1..100})/"
+check_output "atlas -> rsync -- src deploy@atlas:$LONG_PATH" \
+	"$MPSSH" "${COMMON[@]}" --dry-run push -- src "$LONG_PATH"
+check_output "atlas -> rsync -- src deploy@atlas:/remote/" \
+	"$MPSSH" "${COMMON[@]}" --maxlen 10 --dry-run push -- src /remote/
 
 for STATUS in 23 255; do
 	RSYNC_TEST_STATUS="$STATUS" check_status 1 "atlas =: rsync exit code $STATUS" \
@@ -278,13 +284,13 @@ web-01.example.com -> rsync -- s deploy@web-01.example.com:d
 fe80::1%enp3s0.100 -> rsync -- s 'deploy@[fe80::1%enp3s0.100]:d'
 ::ffff:10.0.0.1    -> rsync -- s 'deploy@[::ffff:10.0.0.1]:d'
 EOF
-)" "$MPSSH" "${COMMON[@]}" -f "$TEST_DIR/valid-hosts" --maxlen 200 --dry-run push -- s d
+)" "$MPSSH" "${COMMON[@]}" -f "$TEST_DIR/valid-hosts" --dry-run push -- s d
 
 ln -s "$MPSSH" "$TEST_DIR/custom-name"
 check_output "atlas -> /missing/ssh '-o NumberOfPasswordPrompts=0' deploy@atlas uptime" \
 	"$TEST_DIR/custom-name" "${COMMON[@]}" -S /missing/ssh --dry-run uptime
 check_output "atlas -> rsync -- s $(id -run)@atlas:d" \
-	"$TEST_DIR/custom-name" "${DEFAULTS[@]}" --noheader --maxlen 200 --dry-run push -- s d
+	"$TEST_DIR/custom-name" "${DEFAULTS[@]}" --noheader --dry-run push -- s d
 
 function check_real_rsync() (
 	mkdir "$TEST_DIR/integration"

@@ -99,7 +99,7 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 		default=100, required=False, type=int, metavar='NPROC')
 	common_group.add_argument('-H', '--noheader', help='do not show the header info',
 		action='store_true', required=False)
-	common_group.add_argument('-l', '--maxlen', help='maximum length of output lines',
+	common_group.add_argument('-l', '--maxlen', help='wrap remote output lines at this length',
 		default=80, required=False, type=int, metavar='CHARS')
 	#common_group.add_argument('-o', '--outdir', help='save the remote output in this directory',
 	#	default=None, required=False, type=str)
@@ -245,12 +245,12 @@ def sanitize_terminal_output(s):
 
     return s, removed_chars_cnt
 
-def print_host_output(max_host_len, host, separator, text):
+def print_host_output(max_host_len, host, separator, text, wrap=True):
 	bad_chars_cnt = 0
 
 	with print_lock:
 		for line in text.splitlines():
-			for short_line in split_len(line, settings.maxlen):
+			for short_line in (split_len(line, settings.maxlen) if wrap else [line]):
 				if isinstance(short_line, bytes): # untrusted text coming from the remote hosts
 				    short_line, removed_chars_cnt = sanitize_terminal_output(short_line)
 				    bad_chars_cnt += removed_chars_cnt
@@ -373,7 +373,8 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 
 		cmd = build_command(host)
 		if settings.dry_run:
-			print_host_output(max_host_len, host, get_separator('OUT'), format_command(cmd))
+			# Not wrapped at --maxlen, so that the command can be copied and pasted
+			print_host_output(max_host_len, host, get_separator('OUT'), format_command(cmd), wrap=False)
 			with counter_lock:
 				zero_ec_hosts.value += 1
 			continue
