@@ -42,11 +42,13 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 	#
 
 	parser = argparse.ArgumentParser(formatter_class=HelpFormatter)
-	parser.description = 'Transfers files with rsync over SSH on many hosts.'
-	parser.usage = '%(prog)s -f FILE [options] {push,pull} [rsync options] -- SOURCE [SOURCE ...] DESTINATION'
+	rsync_usage = '%(prog)s -f FILE [options] {push,pull} [rsync options] -- SOURCE [SOURCE ...] DESTINATION'
 	if ssh_options:
 		parser.description = 'Executes SSH commands and transfers files with rsync over SSH on many hosts.'
-		parser.usage = '%(prog)s -f FILE [options] COMMAND\n       ' + parser.usage
+		parser.usage = '%(prog)s -f FILE [options] COMMAND\n       ' + rsync_usage
+	else:
+		parser.description = 'Transfers files with rsync over SSH on many hosts.'
+		parser.usage = rsync_usage
 	parser.epilog = (
 		'push and pull are reserved for rsync. Use a full path to run either over SSH.\n'
 		'Use exactly one -- before the transfer paths. Pulls write into DESTINATION/HOST/.\n\n'

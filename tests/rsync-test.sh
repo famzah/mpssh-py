@@ -58,11 +58,13 @@ VERSION="${SSH_VERSION#MPSSH.py }"
 check_output "MPSSH.py $VERSION" "$MPSSH" -V
 check_status 0 'mpssh.py -f FILE [options] COMMAND' "$MPSSH" --help
 check_status 0 'mpssh.py -f FILE [options] {push,pull}' "$MPSSH" --help
+check_status 0 'Executes SSH commands and transfers files with rsync over SSH on many hosts.' "$MPSSH" --help
 check_status 0 "mpssh.py -f hosts.txt pull -av -- '/etc/passwd*' ./backup/" "$MPSSH" --help
 check_status 0 'mpssh.py -f hosts.txt pull -av -- /etc/{passwd,passwd-} ./backup/' "$MPSSH" --help
 for DIRECTION in push pull; do
 	check_status 0 'transfer direction' "$MPSSH" -f "$TEST_DIR/missing-hosts" "$DIRECTION" --help
 	check_status 0 'transfer direction' "$MPSSH" "$DIRECTION" -h
+	check_status 0 'Transfers files with rsync over SSH on many hosts.' "$MPSSH" "$DIRECTION" --help
 done
 
 RSYNC_TEST_PRINT_RSH=1 check_status 0 'atlas -> RSYNC_RSH=<ssh -o BatchMode=yes>' \
