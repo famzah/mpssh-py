@@ -116,6 +116,9 @@ check_status 0 "  [*] executing: rsync -- \$'./file\\033name\\012' 'deploy@<host
 	"$MPSSH" "${DEFAULTS[@]}" -u deploy --dry-run push -- $'./file\033name\n' /remote/
 check_output "atlas -> rsync -- \$'./file\\033name\\012' deploy@atlas:/remote/" \
 	"$MPSSH" "${COMMON[@]}" --dry-run push -- $'./file\033name\n' /remote/
+# Arguments that aren't valid UTF-8 are escaped too, instead of crashing the worker on output
+LC_ALL=en_US.UTF-8 check_output "atlas -> rsync -- \$'./file\\377name' deploy@atlas:/remote/" \
+	"$MPSSH" "${COMMON[@]}" --dry-run push -- $'./file\xffname' /remote/
 
 check_output "$(cat <<'EOF'
 atlas -> <-S>
