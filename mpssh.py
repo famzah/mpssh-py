@@ -51,8 +51,7 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 	)
 	rsync_epilog = (
 		'=== rsync mode ===\n\n'
-		'  Use exactly one -- before the transfer paths.\n'
-		'  Pulls write into DESTINATION/<host>/.\n\n'
+		'  Use exactly one -- before the transfer paths.\n\n'
 		'  rsync runs SSH through the RSYNC_RSH environment variable. Unless it is\n'
 		'  already set, it defaults to ' + quote_command_argument(DEFAULT_RSYNC_RSH) +
 		', which disables SSH\n'
@@ -67,13 +66,25 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 		'    %(prog)s -f hosts.txt pull -av -- /etc/{passwd,passwd-} ./backup/'
 	)
 	if ssh_options:
-		parser.description = 'Executes SSH commands and transfers files with rsync over SSH on many hosts.'
+		parser.description = 'Executes SSH commands and transfers files with "rsync" over SSH on many hosts.'
 		parser.usage = '%(prog)s -f FILE [options] COMMAND\n       ' + rsync_usage
 		parser.epilog = ssh_epilog + rsync_epilog
 	else:
-		parser.description = 'Transfers files with rsync over SSH on many hosts.'
+		parser.description = 'Transfers files with "rsync" over SSH on many hosts.'
 		parser.usage = rsync_usage
 		parser.epilog = rsync_epilog
+	# The positional arguments are parsed outside argparse in rsync mode, so
+	# describe both modes as text and hide the real positional arguments.
+	if ssh_options:
+		parser.add_argument_group('SSH mode arguments', description=(
+			'COMMAND               SSH command to mass-execute on each host'
+		))
+	parser.add_argument_group('rsync mode arguments', description=(
+		'push SOURCE [SOURCE ...] DESTINATION\n'
+		'                      copy local SOURCE to DESTINATION on each host\n'
+		'pull SOURCE [SOURCE ...] DESTINATION\n'
+		'                      copy SOURCE from each host to local DESTINATION/<host>/'
+	))
 	common_group = parser.add_argument_group('SSH and rsync mode options' if ssh_options else 'options')
 	common_group.add_argument('-h', '--help', action='help', help='show this help message and exit')
 	common_group.add_argument('-f', '--file', help='name of the file with the list of hosts',
@@ -120,21 +131,21 @@ def usage_and_parse_argv():
 	# everything after it alone, since native rsync flags can use those names too.
 	probe = argument_parser(require_host_file=False)
 	probe.add_argument('command_line', nargs=argparse.REMAINDER, metavar='COMMAND',
-		help='SSH command to mass-execute, or "push" or "pull" to transfer files in rsync mode')
+		help=argparse.SUPPRESS)
 	prefix, _ = probe.parse_known_args(argv)
 	command_escaped = prefix.command_line[:1] == ['--']
 	command_line = prefix.command_line[1:] if command_escaped else prefix.command_line
 	is_transfer = bool(command_line) and command_line[0] in RSYNC_DIRECTIONS
 	parser = argument_parser(ssh_options=not is_transfer)
 	if not is_transfer:
-		parser.add_argument('command', help='SSH command to mass-execute')
+		parser.add_argument('command', metavar='COMMAND', help=argparse.SUPPRESS)
 		args = parser.parse_args(argv)
 		args.sshopt = ['-%s' % option for option in args.sshopt]
 		return 'SSH', args
 
 	if command_escaped:
 		parser.error('put push or pull before --, followed by at least one source and a destination')
-	parser.add_argument('direction', choices=RSYNC_DIRECTIONS, help='transfer direction')
+	parser.add_argument('direction', choices=RSYNC_DIRECTIONS, help=argparse.SUPPRESS)
 	parser.add_argument('rsync_options', nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
 	# A standalone help flag shows mpssh usage. Transfer options stay with rsync.
 	if command_line[1:] in (['-h'], ['--help']):
