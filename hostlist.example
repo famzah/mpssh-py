@@ -5,6 +5,7 @@
 #   (1) Comments start with "#".
 #   (2) Empty lines are ignored too.
 #   (3) All other lines are considered hosts.
+#   (4) Hosts cannot be "." or ".." or contain "/" or a NUL byte.
 #
 # If you need to specify a custom port or username to log in with,
 # please add an entry in the "~/.ssh/config" file,

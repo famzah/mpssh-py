@@ -1,5 +1,7 @@
 `mpssh.py` executes an SSH command simultaneously on many hosts. You can also use it to securely transfer files to or from many hosts in parallel using `rsync` over SSH. The list of hosts is read from a file. You need to be able to authenticate to those hosts without prompts, for example with public key authentication or Kerberos.
 
+For SSH, push, and pull, `mpssh.py` rejects host entries equal to `.` or `..`, or containing `/` or a NUL byte, before starting any commands. This keeps rsync pulls in the intended per-host directory, whose name comes from the host entry.
+
 ## Parallel SSH command execution
 
 Executing the same command in parallel saves time when you work with hundreds of hosts. The output of both STDOUT and STDERR, as well as the exit code from each host are displayed in a convenient way on the console.

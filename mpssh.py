@@ -409,8 +409,8 @@ if __name__ == '__main__':
 		host = line.strip()
 		if not len(host) or host[0] == '#':
 			continue # skip empty lines and comments
-		if program == 'rsync' and (host in {'.', '..'} or '/' in host or '\0' in host):
-			sys.exit(f'ERROR: Invalid rsync host {host!r} in {settings.file!r}.')
+		if host in {'.', '..'} or '/' in host or '\0' in host:
+			sys.exit(f'ERROR: Invalid host {host!r} in {settings.file!r}.')
 		parsed_hosts.append(host)
 	
 	for host in parsed_hosts:

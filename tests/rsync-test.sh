@@ -9,8 +9,8 @@ ORIGINAL_PATH="$PATH"
 
 cat > "$TEST_DIR/rsync" <<'EOF'
 #!/bin/bash
-if [[ -n "${RSYNC_TEST_CALL_LOG:-}" ]]; then
-	: > "$RSYNC_TEST_CALL_LOG"
+if [[ -n "${TEST_CALL_LOG:-}" ]]; then
+	: > "$TEST_CALL_LOG"
 fi
 if [[ "${RSYNC_TEST_STATUS:-0}" == killed ]]; then
 	kill -KILL "$$"
@@ -240,16 +240,24 @@ check_status 2 'unrecognized arguments: destination' "$MPSSH" "${COMMON[@]}" -- 
 check_status 2 'unrecognized arguments: -S=' "$MPSSH" "${COMMON[@]}" -S=/bin/true push -- source destination
 check_status 2 'unrecognized arguments: --sshopt=' "$MPSSH" "${COMMON[@]}" --sshopt=a push -- source destination
 
+ln -s rsync "$TEST_DIR/ssh-stub"
+function check_invalid_hosts() {
+	local MESSAGE="Invalid host $1 in '$TEST_DIR/invalid-hosts'." DIRECTION
+	local OPTIONS=("${COMMON[@]}" -f "$TEST_DIR/invalid-hosts")
+	check_status 1 "$MESSAGE" "$MPSSH" "${OPTIONS[@]}" -S "$TEST_DIR/ssh-stub" uptime
+	for DIRECTION in push pull; do
+		check_status 1 "$MESSAGE" "$MPSSH" "${OPTIONS[@]}" "$DIRECTION" -- source backup
+	done
+}
+
 for HOST in . .. a/b /etc; do
 	printf '%s\n' atlas "$HOST" > "$TEST_DIR/invalid-hosts"
-	RSYNC_TEST_CALL_LOG="$TEST_DIR/rsync-called" check_status 1 "Invalid rsync host '$HOST'" \
-		"$MPSSH" "${COMMON[@]}" -f "$TEST_DIR/invalid-hosts" pull -- source backup
+	TEST_CALL_LOG="$TEST_DIR/command-called" check_invalid_hosts "'$HOST'"
 done
 printf 'atlas\nbad\0host\n' > "$TEST_DIR/invalid-hosts"
-RSYNC_TEST_CALL_LOG="$TEST_DIR/rsync-called" check_status 1 'Invalid rsync host' \
-	"$MPSSH" "${COMMON[@]}" -f "$TEST_DIR/invalid-hosts" pull -- source backup
-if [[ -e "$TEST_DIR/rsync-called" ]]; then
-	printf 'rsync ran with an invalid host list\n' >&2
+TEST_CALL_LOG="$TEST_DIR/command-called" check_invalid_hosts "'bad\\x00host'"
+if [[ -e "$TEST_DIR/command-called" ]]; then
+	printf 'A command ran with an invalid host list\n' >&2
 	exit 1
 fi
 
