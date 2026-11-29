@@ -43,21 +43,37 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 
 	parser = argparse.ArgumentParser(formatter_class=HelpFormatter)
 	rsync_usage = '%(prog)s -f FILE [options] {push,pull} [rsync options] -- SOURCE [SOURCE ...] DESTINATION'
+	ssh_epilog = (
+		'=== SSH mode ===\n\n'
+		'  Run a command over SSH on each host:\n\n'
+		"    %(prog)s -f hosts.txt 'uname -a'\n\n"
+		'  Supplying "push" or "pull" as COMMAND enables rsync mode.\n\n'
+	)
+	rsync_epilog = (
+		'=== rsync mode ===\n\n'
+		'  Use exactly one -- before the transfer paths.\n'
+		'  Pulls write into DESTINATION/<host>/.\n\n'
+		'  rsync runs SSH through the RSYNC_RSH environment variable. Unless it is\n'
+		'  already set, it defaults to ' + quote_command_argument(DEFAULT_RSYNC_RSH) +
+		', which disables SSH\n'
+		"  prompts. rsync's -e or --rsh overrides it.\n\n"
+		'  Push a local directory to each host:\n\n'
+		'    %(prog)s -f hosts.txt push -av -- ./local/ /remote/\n\n'
+		'  Quoting matters when pulling. Quote wildcards (*, ?, [...]) so they expand\n'
+		'  on each REMOTE host, not against your local files:\n\n'
+		"    %(prog)s -f hosts.txt pull -av -- '/etc/passwd*' ./backup/\n\n"
+		'  Unquoted braces are fine. Bash expands them into separate paths without\n'
+		'  checking local files:\n\n'
+		'    %(prog)s -f hosts.txt pull -av -- /etc/{passwd,passwd-} ./backup/'
+	)
 	if ssh_options:
 		parser.description = 'Executes SSH commands and transfers files with rsync over SSH on many hosts.'
 		parser.usage = '%(prog)s -f FILE [options] COMMAND\n       ' + rsync_usage
+		parser.epilog = ssh_epilog + rsync_epilog
 	else:
 		parser.description = 'Transfers files with rsync over SSH on many hosts.'
 		parser.usage = rsync_usage
-	parser.epilog = (
-		'push and pull are reserved for rsync. Use a full path to run either over SSH.\n'
-		'Use exactly one -- before the transfer paths. Pulls write into DESTINATION/HOST/.\n\n'
-		'  %(prog)s -f hosts.txt push -av -- ./local/ /remote/\n\n'
-		'Quote wildcards (*, ?, [...]) so they expand on each REMOTE host.\n'
-		"  %(prog)s -f hosts.txt pull -av -- '/etc/passwd*' ./backup/\n\n"
-		'Bash expands unquoted braces into separate paths without checking local files.\n'
-		'  %(prog)s -f hosts.txt pull -av -- /etc/{passwd,passwd-} ./backup/'
-	)
+		parser.epilog = rsync_epilog
 	parser.add_argument('-f', '--file', help='name of the file with the list of hosts',
 		default=None, required=require_host_file, type=str)
 	#parser.add_argument('-o', '--outdir', help='save the remote output in this directory',
@@ -79,10 +95,10 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 	parser.add_argument('-l', '--maxlen', help='maximum length of output lines',
 		default=80, required=False, type=int, metavar='CHARS')
 	if ssh_options:
-		parser.add_argument('-S', '--sshbin', help='SSH binary path for command execution',
+		parser.add_argument('-S', '--sshbin', help='SSH binary path; available only in SSH mode',
 			default=which('ssh', '/usr/bin/ssh'), required=False, type=str)
 		parser.add_argument('-O', '--sshopt',
-			help='additional SSH options for command execution; may be specified many times; skip the leading dash',
+			help='additional SSH options; may be specified many times; skip the leading dash; available only in SSH mode',
 			default=['o NumberOfPasswordPrompts=0'], required=False, type=str, action='append')
 	parser.add_argument('-H', '--noheader', help='do not show the header info',
 		action='store_true', required=False)
