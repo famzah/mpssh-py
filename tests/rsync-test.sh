@@ -27,7 +27,7 @@ unset RSYNC_RSH
 
 printf '%s\n' atlas > "$TEST_DIR/one-host"
 printf '%s\n' atlas betax > "$TEST_DIR/two-hosts"
-printf '%s\n' '::1' '[fe80::2]' atlas > "$TEST_DIR/ipv6-hosts"
+printf '%s\n' '::1' 'fe80::2%eth0' atlas > "$TEST_DIR/ipv6-hosts"
 DEFAULTS=(--delay 0 -p 1 -f "$TEST_DIR/one-host")
 COMMON=(--noheader "${DEFAULTS[@]}" -u deploy)
 
@@ -182,18 +182,18 @@ EOF
 )" "$MPSSH" "${COMMON[@]}" push -- './a:b' 'dir/c:d' '/abs:x' './host::mod' './dst:y'
 
 check_output "$(cat <<'EOF'
-::1       -> <-->
-::1       -> <deploy@[::1]:./we:ird>
-::1       -> <deploy@[::1]:/r/ok>
-::1       -> <./b:k/::1/>
-[fe80::2] -> <-->
-[fe80::2] -> <deploy@[fe80::2]:./we:ird>
-[fe80::2] -> <deploy@[fe80::2]:/r/ok>
-[fe80::2] -> <./b:k/[fe80::2]/>
-atlas     -> <-->
-atlas     -> <deploy@atlas:./we:ird>
-atlas     -> <deploy@atlas:/r/ok>
-atlas     -> <./b:k/atlas/>
+::1          -> <-->
+::1          -> <deploy@[::1]:./we:ird>
+::1          -> <deploy@[::1]:/r/ok>
+::1          -> <./b:k/::1/>
+fe80::2%eth0 -> <-->
+fe80::2%eth0 -> <deploy@[fe80::2%eth0]:./we:ird>
+fe80::2%eth0 -> <deploy@[fe80::2%eth0]:/r/ok>
+fe80::2%eth0 -> <./b:k/fe80::2%eth0/>
+atlas        -> <-->
+atlas        -> <deploy@atlas:./we:ird>
+atlas        -> <deploy@atlas:/r/ok>
+atlas        -> <./b:k/atlas/>
 EOF
 )" "$MPSSH" "${COMMON[@]}" -f "$TEST_DIR/ipv6-hosts" pull -- './we:ird' /r/ok './b:k'
 
@@ -252,7 +252,9 @@ function check_invalid_hosts() {
 	done
 }
 
-for HOST in . .. a/b /etc; do
+for HOST in . .. a/b /etc .hidden -oProxyCommand=x '*STOP*' 'a b' a@b a:b \
+	'[fe80::2]' '[atlas]:2222' 'fe80::1::2' 'fe80::1%a]:2222' 'fe80::1%eth 0' '1.2.3.4%eth0' \
+	1.2.3 010.1.1.1 0x7f.0.0.1 2130706433; do
 	printf '%s\n' atlas "$HOST" > "$TEST_DIR/invalid-hosts"
 	TEST_CALL_LOG="$TEST_DIR/command-called" check_invalid_hosts "'$HOST'"
 done
@@ -262,6 +264,18 @@ if [[ -e "$TEST_DIR/command-called" ]]; then
 	printf 'A command ran with an invalid host list\n' >&2
 	exit 1
 fi
+
+printf '%s\n' my_alias web-01.example.com 1password.example 10.0.0.1 'fe80::1%enp3s0.100' '::ffff:10.0.0.1' \
+	> "$TEST_DIR/valid-hosts"
+check_output "$(cat <<'EOF'
+my_alias           -> rsync -- s deploy@my_alias:d
+web-01.example.com -> rsync -- s deploy@web-01.example.com:d
+1password.example  -> rsync -- s deploy@1password.example:d
+10.0.0.1           -> rsync -- s deploy@10.0.0.1:d
+fe80::1%enp3s0.100 -> rsync -- s 'deploy@[fe80::1%enp3s0.100]:d'
+::ffff:10.0.0.1    -> rsync -- s 'deploy@[::ffff:10.0.0.1]:d'
+EOF
+)" "$MPSSH" "${COMMON[@]}" -f "$TEST_DIR/valid-hosts" --maxlen 200 --dry-run push -- s d
 
 ln -s "$MPSSH" "$TEST_DIR/custom-name"
 check_output "atlas -> /missing/ssh '-o NumberOfPasswordPrompts=0' deploy@atlas uptime" \

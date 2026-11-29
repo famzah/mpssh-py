@@ -18,6 +18,8 @@ import signal
 import argparse
 import re
 import shlex
+import socket
+import ipaddress
 
 from subprocess import Popen, PIPE, DEVNULL
 from multiprocessing import Process, Queue, Lock
@@ -32,6 +34,8 @@ settings = None
 print_lock = Lock()
 RSYNC_DIRECTIONS = ('push', 'pull')
 DEFAULT_RSYNC_RSH = 'ssh -o BatchMode=yes'
+HOSTNAME_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9._-]*')
+IPV6_ZONE_ID_RE = re.compile(r'[A-Za-z0-9._-]+')
 
 class HelpFormatter(argparse.ArgumentDefaultsHelpFormatter, argparse.RawDescriptionHelpFormatter):
 	pass
@@ -276,8 +280,51 @@ def sleep_sigsafe(t): # a sleep() safe to signal interruption; if we got interru
 def ssh_command(host):
 	return [settings.sshbin, *settings.sshopt, '%s@%s' % (settings.user, host), settings.command]
 
+def parse_ip_address(host):
+	try:
+		return ipaddress.ip_address(host)
+	except ValueError:
+		return None
+
+# Returns True if the C library would parse the host as an IPv4 address (no DNS lookup is made),
+# including non-canonical forms like "1.2.3", "010.1.1.1" (octal) or "0x7f.0.0.1" (hex).
+def is_libc_ipv4_address(host):
+	try:
+		socket.inet_aton(host)
+		return True
+	except OSError:
+		return False
+
+# Returns True if the host is a valid IPv4/IPv6 address or a hostname of safe characters,
+# so that it can be passed to ssh/rsync unchanged and used as a pull destination directory name.
+def is_valid_host(host):
+	address = parse_ip_address(host)
+	if address is not None:
+		if address.version == 4:
+			# Python < 3.9.5 accepts "010.1.1.1" as decimal, but the resolver reads it as octal
+			return str(address) == host
+		elif address.scope_id is None:
+			return True # IPv6 without a zone ID
+		else:
+			# ipaddress accepts almost anything in the zone ID, like "fe80::1%a]:2222".
+			# The zone ID ends up in the rsync pull destination pathname too.
+			return bool(IPV6_ZONE_ID_RE.fullmatch(address.scope_id))
+	else:
+		# Hostnames are used as file-system pathnames for the rsync pull destination directories.
+		# Consider this carefully before making the regex less strict.
+		if not HOSTNAME_RE.fullmatch(host):
+			return False
+		elif is_libc_ipv4_address(host):
+			return False # the resolver would read it as a non-canonical IPv4 address, like "1.2.3" or "0x7f.1"
+		else:
+			return True
+
 def rsync_command(host):
-	remote_host = '[%s]' % host if ':' in host and not host.startswith('[') else host
+	address = parse_ip_address(host)
+	if address is not None and address.version == 6:
+		remote_host = '[%s]' % host # rsync splits "user@host:path" at the first ":" otherwise
+	else:
+		remote_host = host
 	remote = '%s@%s:' % (settings.user, remote_host)
 	if settings.direction == 'push':
 		sources = settings.sources
@@ -441,8 +488,12 @@ if __name__ == '__main__':
 		host = line.strip()
 		if not len(host) or host[0] == '#':
 			continue # skip empty lines and comments
-		if host in {'.', '..'} or '/' in host or '\0' in host:
-			sys.exit(f'ERROR: Invalid host {host!r} in {settings.file!r}.')
+		if not is_valid_host(host):
+			sys.exit(
+				f'ERROR: Invalid host {host!r} in {settings.file!r}. Expected an IPv4 or IPv6 address, '
+				'or a hostname of letters, digits, ".", "_" and "-". '
+				'Use a "~/.ssh/config" alias to set a port or a username.'
+			)
 		parsed_hosts.append(host)
 	
 	for host in parsed_hosts:

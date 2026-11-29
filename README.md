@@ -1,6 +1,6 @@
 `mpssh.py` executes an SSH command simultaneously on many hosts. You can also use it to securely transfer files to or from many hosts in parallel using `rsync` over SSH. The list of hosts is read from a file. You need to be able to authenticate to those hosts without prompts, for example with public key authentication or Kerberos.
 
-For SSH, push, and pull, `mpssh.py` rejects host entries equal to `.` or `..`, or containing `/` or a NUL byte, before starting any commands. This keeps rsync pulls in the intended per-host directory, whose name comes from the host entry.
+Each host entry must be an IPv4 address, an IPv6 address (optionally with a zone ID, like `fe80::1%eth0`), or a hostname made of letters, digits, `.`, `_` and `-` that starts with a letter, digit or `_`. IPv4 addresses must be in the usual dotted-decimal form, so shorthand, octal, or hex forms like `1.2.3`, `010.1.1.1` or `0x7f.0.0.1` are rejected. Write IPv6 addresses without brackets. Ports and usernames are not accepted in the host list; set them with a `~/.ssh/config` alias instead. `mpssh.py` checks the whole list before starting any commands, for SSH, push, and pull alike. Host entries are passed to `ssh` and `rsync` unchanged, except that IPv6 addresses are put in brackets for `rsync`. These rules also keep rsync pulls in the intended per-host directory, whose name comes from the host entry.
 
 ## Parallel SSH command execution
 

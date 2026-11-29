@@ -5,7 +5,10 @@
 #   (1) Comments start with "#".
 #   (2) Empty lines are ignored too.
 #   (3) All other lines are considered hosts.
-#   (4) Hosts cannot be "." or ".." or contain "/" or a NUL byte.
+#   (4) Hosts must be an IPv4 address, an IPv6 address without brackets
+#       (a zone ID like "fe80::1%eth0" is allowed), or a hostname made of
+#       letters, digits, ".", "_" and "-" which does not start with "." or "-".
+#       Ports and usernames ("host:22", "user@host") are not allowed here.
 #
 # If you need to specify a custom port or username to log in with,
 # please add an entry in the "~/.ssh/config" file,
