@@ -31,6 +31,7 @@ if __name__ == '__main__' and sys.platform == 'linux':
 settings = None
 print_lock = Lock()
 RSYNC_DIRECTIONS = ('push', 'pull')
+DEFAULT_RSYNC_RSH = 'ssh -o BatchMode=yes'
 
 class HelpFormatter(argparse.ArgumentDefaultsHelpFormatter, argparse.RawDescriptionHelpFormatter):
 	pass
@@ -254,6 +255,20 @@ def rsync_command(host):
 		destination = os.path.join(settings.destination, host, '')
 	return ['rsync', *settings.rsync_options, '--', *sources, destination]
 
+def quote_command_argument(arg):
+	if arg.isprintable():
+		return shlex.quote(arg)
+	# Octal escapes keep control characters out of the output and preserve the
+	# original argument bytes when the displayed command is pasted into Bash.
+	escaped = ''.join(
+		chr(byte) if 32 <= byte < 127 and byte not in b"'\\" else '\\%03o' % byte
+		for byte in os.fsencode(arg)
+	)
+	return "$'%s'" % escaped
+
+def format_command(cmd):
+	return ' '.join(quote_command_argument(arg) for arg in cmd)
+
 def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, nonzero_ec_hosts,
 		failed_process_hosts, got_sigint, build_command, program):
 	# http://stackoverflow.com/questions/1112343/how-do-i-capture-sigint-in-python
@@ -269,7 +284,7 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 
 	command_env = None
 	if program == 'rsync' and 'RSYNC_RSH' not in os.environ:
-		command_env = dict(os.environ, RSYNC_RSH='ssh -o BatchMode=yes')
+		command_env = dict(os.environ, RSYNC_RSH=DEFAULT_RSYNC_RSH)
 
 	for host in iter(input.get, '*STOP*'):
 		debug(2, 'worker', 'Begin processing (host: %s)' % host)
@@ -279,10 +294,7 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 
 		cmd = build_command(host)
 		if settings.dry_run:
-			preview = ' '.join(shlex.quote(arg) for arg in cmd)
-			if command_env is not None:
-				preview = 'RSYNC_RSH=%s %s' % (shlex.quote(command_env['RSYNC_RSH']), preview)
-			print_host_output(max_host_len, host, get_separator('OUT'), preview)
+			print_host_output(max_host_len, host, get_separator('OUT'), format_command(cmd))
 			with counter_lock:
 				zero_ec_hosts.value += 1
 			continue
@@ -431,13 +443,11 @@ if __name__ == '__main__':
 				print('  [*] SSH binary : %s' % (settings.sshbin))
 				print('  [*] SSH options: %s' % (settings.sshopt))
 		else:
-			print('  [*] rsync %s %r to %r as user "%s"' % (
-				settings.direction, settings.sources, settings.destination, settings.user))
+			print('  [*] executing: %s' % format_command(rsync_command('<host>')))
 			if settings.verbose:
-				print('  [*] rsync options: %s' % settings.rsync_options)
+				rsync_rsh = os.environ.get('RSYNC_RSH', DEFAULT_RSYNC_RSH)
+				print('  [*] RSYNC_RSH: %s' % (quote_command_argument(rsync_rsh) if rsync_rsh else '(empty)'))
 		print('  [*] spawning %d parallel %s sessions' % (settings.procs, program))
-	#if not settings.noheader and settings.outdir is not None:
-	#	print('  [*] using output directory : %s' % settings.outdir)
 	if not settings.noheader:
 		print()
 

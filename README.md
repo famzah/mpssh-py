@@ -23,6 +23,8 @@ Use `push` to send files to the hosts or `pull` to fetch files from them. Both r
 
 Put `mpssh.py` options before `push` or `pull` and `rsync` options after the direction. Use exactly one standalone `--` before the sources and destination, even when supplying zero `rsync` options. `mpssh.py` uses `rsync`'s transfer defaults.
 
+Before starting transfers, the header shows the `rsync` command once, using `<host>` in place of the host name. Arguments are quoted for Bash. Use `--verbose` to also show the `RSYNC_RSH` value passed to `rsync`, or `--noheader` to suppress the header.
+
 The command names `push` and `pull` are reserved for `rsync`. To run a remote command with either name, specify its full path, such as `/usr/local/bin/push`.
 
 The default transport is `ssh -o BatchMode=yes`, which disables SSH prompts. `mpssh.py` sets it through the `rsync` subprocess's `RSYNC_RSH` environment variable. An existing `RSYNC_RSH` takes precedence over the default, and `rsync`'s `-e` or `--rsh` takes precedence over both. Use `~/.ssh/config` for host-specific SSH settings. The `--sshbin` and `--sshopt` options are unavailable for `rsync` transfers.
@@ -35,7 +37,7 @@ Push uses the same remote destination on every host. Pull uses a separate `<dest
 
 ## Preview commands
 
-Use `--dry-run` to print the generated command for each host. For transfers, place it before `push` or `pull` to preview commands locally, including the `RSYNC_RSH` assignment when the default is supplied. Place it after the direction to pass it to `rsync` for a transfer preview.
+Use `--dry-run` to print the generated command for each host. For transfers, place it before `push` or `pull` to preview the commands locally. Use `--noheader` for the preview alone. Place `--dry-run` after the direction to pass it to `rsync` for a transfer preview.
 
 ```sh
 ./mpssh.py -f hosts.txt --dry-run 'uptime'

@@ -75,10 +75,11 @@ MPSSH.py - Mass parallel rsync in Python (Version $VERSION)
 (c) 2013 Ivan Zahariev <famzah>
 
   [*] read (1) hosts from the list
-  [*] rsync push ['src'] to '/remote/' as user "deploy"
+  [*] executing: rsync -av extra -- src 'deploy@<host>:/remote/'
   [*] spawning 1 parallel rsync sessions
 
 atlas -> <-av>
+atlas -> <extra>
 atlas -> <-->
 atlas -> <src>
 atlas -> <deploy@atlas:/remote/>
@@ -86,8 +87,33 @@ atlas =: rsync exit code 0
 
   Done. 1 hosts processed (ok/non-ok/rsync-failed = 1/0/0).
 EOF
-)" "$MPSSH" "${DEFAULTS[@]}" -u deploy --zeroexit push -av -- src /remote/
-check_status 0 "  [*] rsync options: ['-av']" "$MPSSH" "${DEFAULTS[@]}" -u deploy -v push -av -- src /remote/
+)" "$MPSSH" "${DEFAULTS[@]}" -u deploy --zeroexit push -av extra -- src /remote/
+
+check_output "$(cat <<EOF
+MPSSH.py - Mass parallel rsync in Python (Version $VERSION)
+(c) 2013 Ivan Zahariev <famzah>
+
+  [*] read (2) hosts from the list
+  [*] executing: rsync -av --exclude '*.tmp' -- 'deploy@<host>:remote file' 'backup dir/<host>/'
+  [*] RSYNC_RSH: 'ssh -o BatchMode=yes'
+  [*] spawning 1 parallel rsync sessions
+
+atlas -> rsync -av --exclude '*.tmp' -- 'deploy@atlas:remote file' 'backup dir/atlas/'
+betax -> rsync -av --exclude '*.tmp' -- 'deploy@betax:remote file' 'backup dir/betax/'
+
+  Done. 2 hosts processed (ok/non-ok/rsync-failed = 2/0/0).
+EOF
+)" "$MPSSH" "${DEFAULTS[@]}" -f "$TEST_DIR/two-hosts" -u deploy -v --dry-run pull -av --exclude '*.tmp' -- 'remote file' 'backup dir'
+
+RSYNC_RSH='ssh -p 2222' check_status 0 "  [*] RSYNC_RSH: 'ssh -p 2222'" \
+	"$MPSSH" "${DEFAULTS[@]}" --verbose --dry-run push -- src /remote/
+RSYNC_RSH='' check_status 0 '  [*] RSYNC_RSH: (empty)' \
+	"$MPSSH" "${DEFAULTS[@]}" --verbose --dry-run push -- src /remote/
+
+check_status 0 "  [*] executing: rsync -- \$'./file\\033name\\012' 'deploy@<host>:/remote/'" \
+	"$MPSSH" "${DEFAULTS[@]}" -u deploy --dry-run push -- $'./file\033name\n' /remote/
+check_output "atlas -> rsync -- \$'./file\\033name\\012' deploy@atlas:/remote/" \
+	"$MPSSH" "${COMMON[@]}" --dry-run push -- $'./file\033name\n' /remote/
 
 check_output "$(cat <<'EOF'
 atlas -> <-S>
@@ -169,7 +195,7 @@ atlas     -> <./b:k/atlas/>
 EOF
 )" "$MPSSH" "${COMMON[@]}" -f "$TEST_DIR/ipv6-hosts" pull -- './we:ird' /r/ok './b:k'
 
-RSYNC_TEST_STATUS=23 check_output "atlas -> RSYNC_RSH='ssh -o BatchMode=yes' rsync -- './local file' deploy@atlas:/remote/" \
+RSYNC_TEST_STATUS=23 check_output "atlas -> rsync -- './local file' deploy@atlas:/remote/" \
 	"$MPSSH" "${COMMON[@]}" --maxlen 200 --dry-run push -- './local file' /remote/
 RSYNC_RSH='ssh -p 2222' RSYNC_TEST_STATUS=23 check_output "atlas -> rsync -- './local file' deploy@atlas:/remote/" \
 	"$MPSSH" "${COMMON[@]}" --dry-run push -- './local file' /remote/
@@ -230,7 +256,7 @@ fi
 ln -s "$MPSSH" "$TEST_DIR/custom-name"
 check_output "atlas -> /missing/ssh '-o NumberOfPasswordPrompts=0' deploy@atlas uptime" \
 	"$TEST_DIR/custom-name" "${COMMON[@]}" -S /missing/ssh --dry-run uptime
-check_output "atlas -> RSYNC_RSH='ssh -o BatchMode=yes' rsync -- s $(id -run)@atlas:d" \
+check_output "atlas -> rsync -- s $(id -run)@atlas:d" \
 	"$TEST_DIR/custom-name" "${DEFAULTS[@]}" --noheader --maxlen 200 --dry-run push -- s d
 
 function check_real_rsync() (
