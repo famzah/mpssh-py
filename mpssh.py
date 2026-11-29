@@ -89,6 +89,14 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 	common_group.add_argument('-h', '--help', action='help', help='show this help message and exit')
 	common_group.add_argument('-f', '--file', help='name of the file with the list of hosts',
 		default=None, required=require_host_file, type=str)
+	common_group.add_argument('-u', '--user', help='force SSH login as this username',
+		default='use current user', required=False, type=str)
+	common_group.add_argument('-p', '--procs', help='number of parallel SSH or rsync processes',
+		default=100, required=False, type=int, metavar='NPROC')
+	common_group.add_argument('-H', '--noheader', help='do not show the header info',
+		action='store_true', required=False)
+	common_group.add_argument('-l', '--maxlen', help='maximum length of output lines',
+		default=80, required=False, type=int, metavar='CHARS')
 	#common_group.add_argument('-o', '--outdir', help='save the remote output in this directory',
 	#	default=None, required=False, type=str)
 	common_group.add_argument('-d', '--delay', help='delay between each SSH or rsync fork',
@@ -100,14 +108,6 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 	common_group.add_argument('-b', '--badchars-ok', help='print non-printable chars',
 		action='store_true', required=False)
 	common_group.add_argument('-B', '--silent-badchars', help='do not warn about skipped non-printable chars',
-		action='store_true', required=False)
-	common_group.add_argument('-p', '--procs', help='number of parallel SSH or rsync processes',
-		default=100, required=False, type=int, metavar='NPROC')
-	common_group.add_argument('-u', '--user', help='force SSH login as this username',
-		default='use current user', required=False, type=str)
-	common_group.add_argument('-l', '--maxlen', help='maximum length of output lines',
-		default=80, required=False, type=int, metavar='CHARS')
-	common_group.add_argument('-H', '--noheader', help='do not show the header info',
 		action='store_true', required=False)
 	common_group.add_argument('-v', '--verbose', help='be more verbose',
 		action='store_true', required=False)
