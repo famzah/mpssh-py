@@ -41,7 +41,7 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 	# NOTE: If you change anything here, update the UsageHelp Wiki page.
 	#
 
-	parser = argparse.ArgumentParser(formatter_class=HelpFormatter)
+	parser = argparse.ArgumentParser(formatter_class=HelpFormatter, add_help=False)
 	rsync_usage = '%(prog)s -f FILE [options] {push,pull} [rsync options] -- SOURCE [SOURCE ...] DESTINATION'
 	ssh_epilog = (
 		'=== SSH mode ===\n\n'
@@ -74,41 +74,44 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 		parser.description = 'Transfers files with rsync over SSH on many hosts.'
 		parser.usage = rsync_usage
 		parser.epilog = rsync_epilog
-	parser.add_argument('-f', '--file', help='name of the file with the list of hosts',
+	common_group = parser.add_argument_group('SSH and rsync mode options' if ssh_options else 'options')
+	common_group.add_argument('-h', '--help', action='help', help='show this help message and exit')
+	common_group.add_argument('-f', '--file', help='name of the file with the list of hosts',
 		default=None, required=require_host_file, type=str)
-	#parser.add_argument('-o', '--outdir', help='save the remote output in this directory',
+	#common_group.add_argument('-o', '--outdir', help='save the remote output in this directory',
 	#	default=None, required=False, type=str)
-	parser.add_argument('-d', '--delay', help='delay between each SSH or rsync fork',
+	common_group.add_argument('-d', '--delay', help='delay between each SSH or rsync fork',
 		default=50, required=False, type=int, metavar='MSEC')
-	parser.add_argument('-e', '--zeroexit', help='print zero exit codes too',
+	common_group.add_argument('-e', '--zeroexit', help='print zero exit codes too',
 		action='store_true', required=False)
-	parser.add_argument('-E', '--ignexit', help='ignore non-zero remote command or rsync exit codes',
+	common_group.add_argument('-E', '--ignexit', help='ignore non-zero remote command or rsync exit codes',
 		action='store_true', required=False)
-	parser.add_argument('-b', '--badchars-ok', help='print non-printable chars',
+	common_group.add_argument('-b', '--badchars-ok', help='print non-printable chars',
 		action='store_true', required=False)
-	parser.add_argument('-B', '--silent-badchars', help='do not warn about skipped non-printable chars',
+	common_group.add_argument('-B', '--silent-badchars', help='do not warn about skipped non-printable chars',
 		action='store_true', required=False)
-	parser.add_argument('-p', '--procs', help='number of parallel SSH or rsync processes',
+	common_group.add_argument('-p', '--procs', help='number of parallel SSH or rsync processes',
 		default=100, required=False, type=int, metavar='NPROC')
-	parser.add_argument('-u', '--user', help='force SSH login as this username',
+	common_group.add_argument('-u', '--user', help='force SSH login as this username',
 		default='use current user', required=False, type=str)
-	parser.add_argument('-l', '--maxlen', help='maximum length of output lines',
+	common_group.add_argument('-l', '--maxlen', help='maximum length of output lines',
 		default=80, required=False, type=int, metavar='CHARS')
-	if ssh_options:
-		parser.add_argument('-S', '--sshbin', help='SSH binary path; available only in SSH mode',
-			default=which('ssh', '/usr/bin/ssh'), required=False, type=str)
-		parser.add_argument('-O', '--sshopt',
-			help='additional SSH options; may be specified many times; skip the leading dash; available only in SSH mode',
-			default=['o NumberOfPasswordPrompts=0'], required=False, type=str, action='append')
-	parser.add_argument('-H', '--noheader', help='do not show the header info',
+	common_group.add_argument('-H', '--noheader', help='do not show the header info',
 		action='store_true', required=False)
-	parser.add_argument('-v', '--verbose', help='be more verbose',
+	common_group.add_argument('-v', '--verbose', help='be more verbose',
 		action='store_true', required=False)
-	parser.add_argument('-D', '--debug', help='show debug traces',
+	common_group.add_argument('-D', '--debug', help='show debug traces',
 		action='store_true', required=False)
-	parser.add_argument('--dry-run', help='print the command for each host without executing it',
+	common_group.add_argument('--dry-run', help='print the command for each host without executing it',
 		action='store_true')
-	parser.add_argument('-V', '--version', action='version', version='MPSSH.py %s' % prog_version)
+	common_group.add_argument('-V', '--version', action='version', version='MPSSH.py %s' % prog_version)
+	if ssh_options:
+		ssh_group = parser.add_argument_group('SSH mode options')
+		ssh_group.add_argument('-S', '--sshbin', help='SSH binary path',
+			default=which('ssh', '/usr/bin/ssh'), required=False, type=str)
+		ssh_group.add_argument('-O', '--sshopt',
+			help='additional SSH options; may be specified many times; skip the leading dash',
+			default=['o NumberOfPasswordPrompts=0'], required=False, type=str, action='append')
 	return parser
 
 def usage_and_parse_argv():
@@ -117,7 +120,7 @@ def usage_and_parse_argv():
 	# everything after it alone, since native rsync flags can use those names too.
 	probe = argument_parser(require_host_file=False)
 	probe.add_argument('command_line', nargs=argparse.REMAINDER, metavar='COMMAND',
-		help='SSH command to mass-execute, or push or pull with transfer paths')
+		help='SSH command to mass-execute, or "push" or "pull" to transfer files in rsync mode')
 	prefix, _ = probe.parse_known_args(argv)
 	command_escaped = prefix.command_line[:1] == ['--']
 	command_line = prefix.command_line[1:] if command_escaped else prefix.command_line
