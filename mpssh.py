@@ -134,6 +134,8 @@ def usage_and_parse_argv():
 	# Find the command position using the same options as the SSH parser. Leave
 	# everything after it alone, since native rsync flags can use those names too.
 	probe = argument_parser(require_host_file=False)
+	# Track explicitly supplied SSH options without changing SSH mode defaults.
+	probe.set_defaults(sshbin=None, sshopt=None)
 	probe.add_argument('command_line', nargs=argparse.REMAINDER, metavar='COMMAND',
 		help=argparse.SUPPRESS)
 	prefix, _ = probe.parse_known_args(argv)
@@ -149,6 +151,10 @@ def usage_and_parse_argv():
 
 	if command_escaped:
 		parser.error('put push or pull before --, followed by at least one source and a destination')
+	for option, value in (('-S/--sshbin', prefix.sshbin), ('-O/--sshopt', prefix.sshopt)):
+		if value is not None:
+			parser.error(f'{option} is only available for SSH commands. '
+				"For transfers, use rsync's -e/--rsh after push or pull.")
 	parser.add_argument('direction', choices=RSYNC_DIRECTIONS, help=argparse.SUPPRESS)
 	parser.add_argument('rsync_options', nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
 	# A standalone help flag shows mpssh usage. Transfer options stay with rsync.

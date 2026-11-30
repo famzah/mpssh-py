@@ -122,12 +122,13 @@ LC_ALL=en_US.UTF-8 check_output "atlas -> rsync -- \$'./file\\377name' deploy@at
 
 check_output "$(cat <<'EOF'
 atlas -> <-S>
+atlas -> <-O>
 atlas -> <-->
 atlas -> <./local file>
 atlas -> <-literal>
 atlas -> <deploy@atlas:/remote/>
 EOF
-)" "$MPSSH" "${COMMON[@]}" push -S -- './local file' -literal /remote/
+)" "$MPSSH" "${COMMON[@]}" push -S -O -- './local file' -literal /remote/
 
 check_output "$(cat <<'EOF'
 atlas -> <-av>
@@ -231,12 +232,22 @@ PATH="$TEST_DIR/missing" check_status 1 'exec(rsync) error(2)' \
 
 SEPARATOR_ERROR='expected exactly one -- before the source and destination paths'
 PATHS_ERROR='provide at least one source and a destination after --'
+SSH_BIN_ERROR="-S/--sshbin is only available for SSH commands. For transfers, use rsync's -e/--rsh after push or pull."
+SSH_OPT_ERROR="-O/--sshopt is only available for SSH commands. For transfers, use rsync's -e/--rsh after push or pull."
 for DIRECTION in push pull; do
 	check_status 2 'the following arguments are required: -f/--file' "$MPSSH" "$DIRECTION"
 	check_status 2 "$SEPARATOR_ERROR" "$MPSSH" "${COMMON[@]}" --dry-run "$DIRECTION"
 	check_status 2 "$SEPARATOR_ERROR" "$MPSSH" "${COMMON[@]}" --dry-run "$DIRECTION" -v
 	check_status 2 "$PATHS_ERROR" "$MPSSH" "${COMMON[@]}" --dry-run "$DIRECTION" --
 	check_status 2 'put push or pull before --' "$MPSSH" "${COMMON[@]}" --dry-run -- "$DIRECTION"
+	for FLAG in -S --sshbin; do
+		check_status 2 "$SSH_BIN_ERROR" "$MPSSH" "${COMMON[@]}" "$FLAG" /bin/true "$DIRECTION" -- source destination
+		check_status 2 "$SSH_BIN_ERROR" "$MPSSH" "${COMMON[@]}" "$FLAG=/bin/true" "$DIRECTION" -- source destination
+	done
+	for FLAG in -O --sshopt; do
+		check_status 2 "$SSH_OPT_ERROR" "$MPSSH" "${COMMON[@]}" "$FLAG" 'o ConnectTimeout=5' "$DIRECTION" -- source destination
+		check_status 2 "$SSH_OPT_ERROR" "$MPSSH" "${COMMON[@]}" "$FLAG=o ConnectTimeout=5" "$DIRECTION" -- source destination
+	done
 done
 check_status 2 "$SEPARATOR_ERROR" "$MPSSH" "${COMMON[@]}" push source destination
 check_status 2 "$SEPARATOR_ERROR" "$MPSSH" "${COMMON[@]}" pull -- source -- destination
@@ -248,8 +259,6 @@ check_status 2 "Use './host::mod' or an absolute path" "$MPSSH" "${COMMON[@]}" -
 check_status 2 "Use './b:k' or an absolute path" "$MPSSH" "${COMMON[@]}" pull -- source 'b:k'
 check_status 2 'unrecognized arguments: source destination' "$MPSSH" "${COMMON[@]}" sync -- source destination
 check_status 2 'unrecognized arguments: destination' "$MPSSH" "${COMMON[@]}" -- source destination
-check_status 2 'unrecognized arguments: -S=' "$MPSSH" "${COMMON[@]}" -S=/bin/true push -- source destination
-check_status 2 'unrecognized arguments: --sshopt=' "$MPSSH" "${COMMON[@]}" --sshopt=a push -- source destination
 
 ln -s rsync "$TEST_DIR/ssh-stub"
 function check_invalid_hosts() {

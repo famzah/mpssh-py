@@ -29,7 +29,7 @@ Before starting transfers, the header shows the `rsync` command once, using `<ho
 
 The command names `push` and `pull` are reserved for `rsync`. To run a remote command with either name, specify its full path, such as `/usr/local/bin/push`.
 
-The default transport is `ssh -o BatchMode=yes`, which disables SSH prompts. `mpssh.py` sets it through the `rsync` subprocess's `RSYNC_RSH` environment variable. An existing `RSYNC_RSH` takes precedence over the default, and `rsync`'s `-e` or `--rsh` takes precedence over both. Use `~/.ssh/config` for host-specific SSH settings. The `--sshbin` and `--sshopt` options are unavailable for `rsync` transfers.
+The default transport is `ssh -o BatchMode=yes`, which disables SSH prompts. `mpssh.py` sets it through the `rsync` subprocess's `RSYNC_RSH` environment variable. An existing `RSYNC_RSH` takes precedence over the default. Place `rsync`'s `-e` or `--rsh` after `push` or `pull` to override both. Use `~/.ssh/config` for host-specific SSH settings. The `mpssh.py` options `-S`/`--sshbin` and `-O`/`--sshopt` are only available in SSH command mode. After `push` or `pull`, `-S` and `-O` are passed to `rsync`.
 
 If a source or destination contains a colon before its first slash, prefix it with `./` (for example, `./report:2026`) or use an absolute path. `mpssh.py` rejects the ambiguous form because `rsync` can interpret it as a host or daemon address.
 
