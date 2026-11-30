@@ -14,8 +14,6 @@ You can see a sample output at the following page: [Sample-output-of-"mpssh.py"]
 
 `mpssh.py` executes the standard "ssh" binary from the OpenSSH package. You can control the settings (username, port, hostname) for each host by creating an entry in the "~/.ssh/config" file, as explained by the man page of "ssh_config(5)". You can also define global SSH connect settings in this config file like Connection timeout value, allowed SSH protocol, etc. Alternatively you can specify them as a command-line argument too.
 
-The behavior of `mpssh.py` can be altered by various command-line options.
-
 ## Parallel file transfers
 
 Use `push` to send files to the hosts or `pull` to fetch files from them. Both require `rsync` on the local and remote machines. Run `mpssh.py push --help` or `mpssh.py pull --help` for transfer usage.
