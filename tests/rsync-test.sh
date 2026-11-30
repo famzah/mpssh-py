@@ -261,6 +261,26 @@ check_status 2 'unrecognized arguments: source destination' "$MPSSH" "${COMMON[@
 check_status 2 'unrecognized arguments: destination' "$MPSSH" "${COMMON[@]}" -- source destination
 
 ln -s rsync "$TEST_DIR/ssh-stub"
+for USERNAME in a:b a/b a@b '[alice]' -alice .alice '' 'alice bob' $'alice\n' 'josé' 'use current user'; do
+	TEST_CALL_LOG="$TEST_DIR/invalid-user-called" check_status 2 'argument -u/--user: invalid username' \
+		"$MPSSH" "${DEFAULTS[@]}" "-u=$USERNAME" -S "$TEST_DIR/ssh-stub" uptime
+	for DIRECTION in push pull; do
+		TEST_CALL_LOG="$TEST_DIR/invalid-user-called" check_status 2 'argument -u/--user: invalid username' \
+			"$MPSSH" "${DEFAULTS[@]}" "--user=$USERNAME" "$DIRECTION" -- source backup
+	done
+done
+if [[ -e "$TEST_DIR/invalid-user-called" ]]; then
+	printf 'A command ran with an invalid username\n' >&2
+	exit 1
+fi
+
+check_output "atlas -> $TEST_DIR/ssh-stub '-o NumberOfPasswordPrompts=0' _Deploy.01-ops@atlas uptime" \
+	"$MPSSH" "${DEFAULTS[@]}" --noheader --dry-run -u _Deploy.01-ops -S "$TEST_DIR/ssh-stub" uptime
+check_output 'atlas -> rsync -- source _Deploy.01-ops@atlas:backup' \
+	"$MPSSH" "${DEFAULTS[@]}" --noheader --dry-run -u _Deploy.01-ops push -- source backup
+check_output 'atlas -> rsync -- _Deploy.01-ops@atlas:source backup/atlas/' \
+	"$MPSSH" "${DEFAULTS[@]}" --noheader --dry-run -u _Deploy.01-ops pull -- source backup
+
 function check_invalid_hosts() {
 	local MESSAGE="Invalid host $1 in '$TEST_DIR/invalid-hosts'." DIRECTION
 	local OPTIONS=("${COMMON[@]}" -f "$TEST_DIR/invalid-hosts")

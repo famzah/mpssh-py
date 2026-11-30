@@ -34,11 +34,20 @@ settings = None
 print_lock = Lock()
 RSYNC_DIRECTIONS = ('push', 'pull')
 DEFAULT_RSYNC_RSH = 'ssh -o BatchMode=yes'
+USERNAME_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9._-]*')
 HOSTNAME_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9._-]*')
 IPV6_ZONE_ID_RE = re.compile(r'[A-Za-z0-9._-]+')
 
 class HelpFormatter(argparse.ArgumentDefaultsHelpFormatter, argparse.RawDescriptionHelpFormatter):
 	pass
+
+def parse_username(username):
+	if not USERNAME_RE.fullmatch(username):
+		raise argparse.ArgumentTypeError(
+			f'invalid username {username!r}. Use ASCII letters, digits, ".", "_" or "-", '
+			'starting with a letter, digit or "_".'
+		)
+	return username
 
 def argument_parser(*, ssh_options=True, require_host_file=True):
 	#
@@ -93,8 +102,8 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 	common_group.add_argument('-h', '--help', action='help', help='show this help message and exit')
 	common_group.add_argument('-f', '--file', help='name of the file with the list of hosts',
 		default=None, required=require_host_file, type=str)
-	common_group.add_argument('-u', '--user', help='force SSH login as this username',
-		default='use current user', required=False, type=str)
+	common_group.add_argument('-u', '--user', help='force SSH login as this username (default: current user)',
+		default=argparse.SUPPRESS, type=parse_username)
 	common_group.add_argument('-p', '--procs', help='number of parallel SSH or rsync processes',
 		default=100, required=False, type=int, metavar='NPROC')
 	common_group.add_argument('-H', '--noheader', help='do not show the header info',
@@ -485,6 +494,11 @@ if __name__ == '__main__':
 
 	program, settings = usage_and_parse_argv()
 	build_command = ssh_command if program == 'SSH' else rsync_command
+	if not hasattr(settings, 'user'):
+		try:
+			settings.user = parse_username(pwd.getpwuid(os.getuid()).pw_name)
+		except argparse.ArgumentTypeError as e:
+			sys.exit(f'ERROR: The current account has an {e} Supply a username with -u/--user.')
 
 	# http://docs.python.org/2/library/multiprocessing.html#multiprocessing.Process
 	host_queue = Queue()
@@ -511,9 +525,6 @@ if __name__ == '__main__':
 
 	if settings.procs > host_count: # don't spawn more than we need, even if we're allowed to
 		settings.procs = host_count
-
-	if settings.user == 'use current user':
-		settings.user = pwd.getpwuid(os.getuid())[0]
 
 	#if settings.outdir is not None:
 	#	if not os.access(settings.outdir, os.F_OK): # if dir not exists
