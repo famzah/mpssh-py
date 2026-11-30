@@ -53,9 +53,8 @@ Use `--dry-run` to print the generated command for each host. For transfers, pla
 
 `mpssh.py` is a Python fork of the "[mpssh](https://github.com/ndenev/mpssh)" project, originally written in C. The motivation to rewrite it in Python is based on several factors:
 
-1. New versions of `mpssh.py` will be fully backward-compatible and new features will be available only by enabling them with a command-line argument.
-1. Python is easier to maintain and practically not so slow when working with hundreds of hosts.
+1. Python is easier to maintain and practically not so slow when working with thousands of hosts.
 1. Python is very portable across UNIX platforms.
-1. Unit tests make sure that backward-compatibility is kept and hopefully reduce bugs too.
+1. Unit tests help catch regressions.
 
 Review the [Wiki pages](https://github.com/famzah/mpssh-py/wiki) for more info.
