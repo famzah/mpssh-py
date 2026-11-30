@@ -46,8 +46,8 @@ function check_status() {
 	local EXPECTED="$1" MESSAGE="$2" STATUS=0 OUTPUT
 	shift 2
 	OUTPUT="$("$@" 2>&1)" || STATUS=$?
-	if [[ "$STATUS" -ne "$EXPECTED" || "$OUTPUT" != *"$MESSAGE"* ]]; then
-		printf 'Expected exit status %s and output containing <%s> for %s\nGot exit status %s and output:\n%s\n' \
+	if [[ "$STATUS" -ne "$EXPECTED" || "$OUTPUT" != *"$MESSAGE"* || "$OUTPUT" == *'Traceback (most recent call last):'* ]]; then
+		printf 'Expected exit status %s and output containing <%s> without a traceback for %s\nGot exit status %s and output:\n%s\n' \
 			"$EXPECTED" "$MESSAGE" "$*" "$STATUS" "$OUTPUT" >&2
 		exit 1
 	fi
@@ -261,6 +261,22 @@ check_status 2 'unrecognized arguments: source destination' "$MPSSH" "${COMMON[@
 check_status 2 'unrecognized arguments: destination' "$MPSSH" "${COMMON[@]}" -- source destination
 
 ln -s rsync "$TEST_DIR/ssh-stub"
+for MODE in ssh push pull; do
+	if [[ "$MODE" == ssh ]]; then
+		COMMAND=(-S "$TEST_DIR/ssh-stub" uptime)
+	else
+		COMMAND=("$MODE" -- source destination)
+	fi
+	for HOST_FILE in "$TEST_DIR/missing-hosts" "$TEST_DIR"; do
+		check_status 1 "Cannot read host file '$HOST_FILE':" \
+			"$MPSSH" "${COMMON[@]}" -f "$HOST_FILE" "${COMMAND[@]}"
+	done
+	check_status 2 'argument -l/--maxlen: must be a positive integer' \
+		"$MPSSH" "${COMMON[@]}" -l 0 "${COMMAND[@]}"
+	check_status 2 'argument -l/--maxlen: must be a positive integer' \
+		"$MPSSH" "${COMMON[@]}" --maxlen=-1 "${COMMAND[@]}"
+done
+
 for USERNAME in a:b a/b a@b '[alice]' -alice .alice '' 'alice bob' $'alice\n' 'josé' 'use current user'; do
 	TEST_CALL_LOG="$TEST_DIR/invalid-user-called" check_status 2 'argument -u/--user: invalid username' \
 		"$MPSSH" "${DEFAULTS[@]}" "-u=$USERNAME" -S "$TEST_DIR/ssh-stub" uptime

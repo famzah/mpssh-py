@@ -49,6 +49,15 @@ def parse_username(username):
 		)
 	return username
 
+def parse_positive_int(value):
+	try:
+		number = int(value)
+	except ValueError as e:
+		raise argparse.ArgumentTypeError(f'invalid int value: {value!r}') from e
+	if number <= 0:
+		raise argparse.ArgumentTypeError('must be a positive integer')
+	return number
+
 def argument_parser(*, ssh_options=True, require_host_file=True):
 	#
 	# NOTE: If you change anything here, update the UsageHelp Wiki page.
@@ -109,7 +118,7 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 	common_group.add_argument('-H', '--noheader', help='do not show the header info',
 		action='store_true', required=False)
 	common_group.add_argument('-l', '--maxlen', help='wrap remote output lines at this length',
-		default=80, required=False, type=int, metavar='CHARS')
+		default=80, required=False, type=parse_positive_int, metavar='CHARS')
 	#common_group.add_argument('-o', '--outdir', help='save the remote output in this directory',
 	#	default=None, required=False, type=str)
 	common_group.add_argument('-d', '--delay', help='delay between each SSH or rsync fork',
@@ -500,23 +509,27 @@ if __name__ == '__main__':
 		except argparse.ArgumentTypeError as e:
 			sys.exit(f'ERROR: The current account has an {e} Supply a username with -u/--user.')
 
+	parsed_hosts = []
+	try:
+		with open(settings.file) as host_file:
+			for line in host_file:
+				host = line.strip()
+				if not len(host) or host[0] == '#':
+					continue # skip empty lines and comments
+				if not is_valid_host(host):
+					sys.exit(
+						f'ERROR: Invalid host {host!r} in {settings.file!r}. Expected an IPv4 or IPv6 address, '
+						'or a hostname of letters, digits, ".", "_" and "-". '
+						'Use a "~/.ssh/config" alias to set a port or a username.'
+					)
+				parsed_hosts.append(host)
+	except OSError as e:
+		sys.exit(f'ERROR: Cannot read host file {settings.file!r}: {e.strerror}')
+
 	# http://docs.python.org/2/library/multiprocessing.html#multiprocessing.Process
 	host_queue = Queue()
 	max_host_len = 0
 	host_count = 0
-	parsed_hosts = []
-	for line in open(settings.file):
-		host = line.strip()
-		if not len(host) or host[0] == '#':
-			continue # skip empty lines and comments
-		if not is_valid_host(host):
-			sys.exit(
-				f'ERROR: Invalid host {host!r} in {settings.file!r}. Expected an IPv4 or IPv6 address, '
-				'or a hostname of letters, digits, ".", "_" and "-". '
-				'Use a "~/.ssh/config" alias to set a port or a username.'
-			)
-		parsed_hosts.append(host)
-	
 	for host in parsed_hosts:
 		if len(host) > max_host_len:
 			max_host_len = len(host)

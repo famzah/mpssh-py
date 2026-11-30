@@ -81,6 +81,7 @@ check_each_stream 'wrapped at default maxlen' 0 "$(lines "atlas -> $X40$X40" "at
 	"printf '%0200d\n' 0 | tr 0 x"
 check_each_stream 'wrapped at maxlen 40' 0 "$(lines "atlas -> $X40" "atlas -> $X40" "atlas -> $X40" "atlas -> $X40" "atlas -> $X40")" \
 	"printf '%0200d\n' 0 | tr 0 x" -l 40
+check_each_stream 'wrapped at maxlen 1' 0 "$(lines 'atlas -> a' 'atlas -> b')" 'echo ab' -l 1
 check_each_stream 'carriage returns' 0 "$(lines 'atlas -> a' 'atlas -> b' 'atlas -> c')" \
 	"printf 'a\r\nb\rc\n'"
 check_each_stream 'non-printable stripped with warning' 0 \
