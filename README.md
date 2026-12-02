@@ -4,6 +4,8 @@ List one hostname or IP address per line. Use dotted-decimal IPv4 addresses and 
 
 The login name defaults to your local username. Use `-u` or `--user` to specify a different login name.
 
+Use `-p` to limit how many hosts are processed at once. The default is 100.
+
 ## Parallel SSH command execution
 
 Executing the same command in parallel saves time when you work with hundreds of hosts. The output of both STDOUT and STDERR, as well as the exit code from each host are displayed in a convenient way on the console.
@@ -32,16 +34,6 @@ If a source or destination contains a colon before its first slash, prefix it wi
 Push uses the same remote destination on every host. Pull uses a separate `<destination>/<host>/` directory per host. Create the base directory before pulling.
 
 `mpssh.py` exits with status `1` if any transfer fails. Use `--ignexit` to ignore nonzero `rsync` exit codes in the overall exit status.
-
-## Preview commands
-
-Use `--dry-run` to print the generated command for each host. For transfers, place `--dry-run` before `push` or `pull` to preview the commands locally. Place it after `push` or `pull` to preview the transfer with `rsync`.
-
-```sh
-./mpssh.py -f hosts.txt --dry-run 'uptime'
-./mpssh.py -f hosts.txt --dry-run pull -av -- /remote/a ./backup/
-./mpssh.py -f hosts.txt pull -av --dry-run -- /remote/a ./backup/
-```
 
 ## About `mpssh.py`
 
