@@ -8,6 +8,9 @@
 set -u
 
 REPO_DIR="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+if [[ -z "${MPSSH_START_METHOD+x}" ]]; then
+	exec bash "$REPO_DIR/tests/run-start-methods.sh" "$0" "$@"
+fi
 MPSSH="${MPSSH:-$REPO_DIR/mpssh.py}"
 TEST_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$TEST_DIR"' EXIT
@@ -182,22 +185,41 @@ fi
 
 echo '=== Many hosts'
 
-NAME='three hosts in parallel'
 VERSION="$("$MPSSH" --version)"
 VERSION="${VERSION#MPSSH.py }"
-CMD='echo "hi $MPSSH_TEST_HOST"; echo warn >&2; case $MPSSH_TEST_HOST in *betax) exit 5;; *gamma) exit 255;; esac'
+CMD=': > "$MPSSH_TEST_READY/${MPSSH_TEST_HOST#*@}"
+for ((i = 0; i < 500; i++)); do
+	if [[ -f "$MPSSH_TEST_READY/atlas" && -f "$MPSSH_TEST_READY/betax" && -f "$MPSSH_TEST_READY/gamma" ]]; then
+		printf "hi %s\n" "$MPSSH_TEST_HOST"-{00001..10000}
+		echo warn >&2
+		case $MPSSH_TEST_HOST in *betax) exit 5;; *gamma) exit 255;; esac
+		exit 0
+	fi
+	sleep 0.01
+done
+exit 99'
+{
+	lines "MPSSH.py - Mass parallel SSH in Python (Version $VERSION)" '(c) 2013 Ivan Zahariev <famzah>' '' \
+		'  [*] read (3) hosts from the list' "  [*] executing \"$CMD\" as user \"tuser\"" \
+		'  [*] spawning 3 parallel SSH sessions' ''
+	for HOST in atlas betax gamma; do
+		printf '%s\n' "$HOST -> hi tuser@$HOST"-{00001..10000}
+		lines "$HOST => warn"
+	done
+	lines 'betax =: SSH exit code 5' 'gamma =: SSH exit code 255 (possible SSH failure)' \
+		'' '  Done. 3 hosts processed (ok/non-ok/ssh-failed = 1/1/1).'
+} > "$TEST_DIR/expected"
+
+NAME='three hosts in parallel'
 STATUS=0
-"$MPSSH" --delay 0 -p 3 -u tuser -f "$TEST_DIR/three-hosts" -S "$TEST_DIR/ssh" "$CMD" > "$TEST_DIR/actual" 2>&1 || STATUS=$?
-lines "MPSSH.py - Mass parallel SSH in Python (Version $VERSION)" '(c) 2013 Ivan Zahariev <famzah>' '' \
-	'  [*] read (3) hosts from the list' "  [*] executing \"$CMD\" as user \"tuser\"" \
-	'  [*] spawning 3 parallel SSH sessions' '' \
-	'atlas -> hi tuser@atlas' 'atlas => warn' \
-	'betax -> hi tuser@betax' 'betax => warn' 'betax =: SSH exit code 5' \
-	'gamma -> hi tuser@gamma' 'gamma => warn' 'gamma =: SSH exit code 255 (possible SSH failure)' \
-	'' '  Done. 3 hosts processed (ok/non-ok/ssh-failed = 1/1/1).' > "$TEST_DIR/expected"
+mkdir "$TEST_DIR/ready"
+MPSSH_TEST_READY="$TEST_DIR/ready" "$MPSSH" --delay 0 -p 3 -u tuser \
+	-f "$TEST_DIR/three-hosts" -S "$TEST_DIR/ssh" "$CMD" > "$TEST_DIR/actual" 2>&1 || STATUS=$?
 if ! cmp -s <(LC_ALL=C sort "$TEST_DIR/expected") <(LC_ALL=C sort "$TEST_DIR/actual"); then
 	fail "$NAME: unexpected output"
-	diff -u <(LC_ALL=C sort "$TEST_DIR/expected") <(LC_ALL=C sort "$TEST_DIR/actual")
+	diff -u <(LC_ALL=C sort "$TEST_DIR/expected") <(LC_ALL=C sort "$TEST_DIR/actual") | head -n 30
+elif ! awk '$2 == "->" && $1 != host { if (seen[$1]++) exit 1; host = $1 }' "$TEST_DIR/actual"; then
+	fail "$NAME: multiline output blocks interleaved"
 elif [ "$STATUS" -ne 1 ]; then
 	fail "$NAME: expected exit status 1, got $STATUS"
 else

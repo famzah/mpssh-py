@@ -21,17 +21,11 @@ import shlex
 import socket
 import ipaddress
 
+from functools import partial
 from subprocess import Popen, PIPE, DEVNULL
 from multiprocessing import Process, Queue, Lock
 import multiprocessing.sharedctypes
 
-# Python 3.14 changed the default start method on Linux from 'fork' to 'forkserver'.
-# The workers rely on inheriting the globals below, which only 'fork' does.
-if __name__ == '__main__' and sys.platform == 'linux':
-	multiprocessing.set_start_method('fork')
-
-settings = None
-print_lock = Lock()
 RSYNC_DIRECTIONS = ('push', 'pull')
 DEFAULT_RSYNC_RSH = 'ssh -o BatchMode=yes'
 USERNAME_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9._-]*')
@@ -193,8 +187,8 @@ def usage_and_parse_argv():
 	args.sources, args.destination = paths[:-1], paths[-1]
 	return 'rsync', args
 
-def debug(level, sysname, message, pid=None):
-	if not settings.debug:
+def debug(enabled, sysname, message, pid=None):
+	if not enabled:
 		return
 	if pid is None:
 		pid=os.getpid()
@@ -257,9 +251,9 @@ def split_len(seq, length):
 		return [''] # or else we skip empty lines
 	return [seq[i:i+length] for i in range(0, len(seq), length)]
 
-def sanitize_terminal_output(s):
+def sanitize_terminal_output(s, badchars_ok):
     orig_len = len(s)
-    if not settings.badchars_ok:
+    if not badchars_ok:
 	    s = re.sub(br'[\x00-\x08\x0A-\x0D\x0E-\x1F\x7F]', b'', s)
     new_len = len(s)
 
@@ -269,14 +263,14 @@ def sanitize_terminal_output(s):
 
     return s, removed_chars_cnt
 
-def print_host_output(max_host_len, host, separator, text, wrap=True):
+def print_host_output(max_host_len, host, separator, text, *, print_lock, maxlen, badchars_ok, wrap=True):
 	bad_chars_cnt = 0
 
 	with print_lock:
 		for line in text.splitlines():
-			for short_line in (split_len(line, settings.maxlen) if wrap else [line]):
+			for short_line in (split_len(line, maxlen) if wrap else [line]):
 				if isinstance(short_line, bytes): # untrusted text coming from the remote hosts
-				    short_line, removed_chars_cnt = sanitize_terminal_output(short_line)
+				    short_line, removed_chars_cnt = sanitize_terminal_output(short_line, badchars_ok)
 				    bad_chars_cnt += removed_chars_cnt
 				    del removed_chars_cnt
 
@@ -301,7 +295,7 @@ def sleep_sigsafe(t): # a sleep() safe to signal interruption; if we got interru
 			break
 		time.sleep(diff)
 
-def ssh_command(host):
+def ssh_command(host, settings):
 	return [settings.sshbin, *settings.sshopt, '%s@%s' % (settings.user, host), settings.command]
 
 def parse_ip_address(host):
@@ -343,7 +337,7 @@ def is_valid_host(host):
 		else:
 			return True
 
-def rsync_command(host):
+def rsync_command(host, settings):
 	address = parse_ip_address(host)
 	if address is not None and address.version == 6:
 		remote_host = '[%s]' % host # rsync splits "user@host:path" at the first ":" otherwise
@@ -373,7 +367,7 @@ def format_command(cmd):
 	return ' '.join(quote_command_argument(arg) for arg in cmd)
 
 def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, nonzero_ec_hosts,
-		failed_process_hosts, got_sigint, build_command, program):
+		failed_process_hosts, got_sigint, build_command, program, settings, print_lock):
 	# http://stackoverflow.com/questions/1112343/how-do-i-capture-sigint-in-python
 	def signal_handler(signal, frame):
 		for i in range(10): # wait a bit for the parent to update the flag
@@ -388,17 +382,19 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 	command_env = None
 	if program == 'rsync' and 'RSYNC_RSH' not in os.environ:
 		command_env = dict(os.environ, RSYNC_RSH=DEFAULT_RSYNC_RSH)
+	print_output = partial(print_host_output, max_host_len,
+		print_lock=print_lock, maxlen=settings.maxlen, badchars_ok=settings.badchars_ok)
 
 	for host in iter(input.get, '*STOP*'):
-		debug(2, 'worker', 'Begin processing (host: %s)' % host)
+		debug(settings.debug, 'worker', 'Begin processing (host: %s)' % host)
 		with counter_lock:
 			processed_hosts.value += 1
 		sleep_sigsafe(float(settings.delay)/float(1000))
 
-		cmd = build_command(host)
+		cmd = build_command(host, settings)
 		if settings.dry_run:
 			# Not wrapped at --maxlen, so that the command can be copied and pasted
-			print_host_output(max_host_len, host, get_separator('OUT'), format_command(cmd), wrap=False)
+			print_output(host, get_separator('OUT'), format_command(cmd), wrap=False)
 			with counter_lock:
 				zero_ec_hosts.value += 1
 			continue
@@ -417,11 +413,11 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 		except OSError as e: # http://docs.python.org/2/tutorial/errors.html
 			with counter_lock:
 				failed_process_hosts.value += 1
-			print_host_output(max_host_len, host, get_separator('ECE'),
+			print_output(host, get_separator('ECE'),
 				'exec(%s) error(%d): %s' % (cmd[0], e.errno, e.strerror)
 			)
 			continue
-		debug(2, 'worker', 'Forked PID %d' % p.pid)
+		debug(settings.debug, 'worker', 'Forked PID %d' % p.pid)
 
 		poller_stdout = select.poll()
 		poller_stdout.register(p.stdout, select.POLLIN)
@@ -440,10 +436,10 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 				s = read_nb(poller)
 				if not len(s):
 					continue
-				bad_chars_cnt = print_host_output(max_host_len, host, get_separator(t), s)
+				bad_chars_cnt = print_output(host, get_separator(t), s)
 				if bad_chars_cnt:
 					if not settings.silent_badchars:
-						print_host_output(max_host_len, host, get_separator('ECE'),
+						print_output(host, get_separator('ECE'),
 							'%s non-printable characters were ignored' % (bad_chars_cnt)
 						)
 
@@ -468,7 +464,7 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 						if not settings.ignexit:
 							do_print = True
 					if do_print:
-						print_host_output(max_host_len, host, get_separator('ECE'),
+						print_output(host, get_separator('ECE'),
 							'%s exit code %d%s' % (program, p.returncode, more_info)
 						)
 				else: # killed
@@ -476,31 +472,24 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 						failed_process_hosts.value += 1
 
 					# these errors are always displayed
-					print_host_output(max_host_len, host, get_separator('ECE'),
+					print_output(host, get_separator('ECE'),
 						'%s killed with signal %d' % (program, -p.returncode)
 					)
 			else: # p.returncode == 0
 				with counter_lock:
 					zero_ec_hosts.value += 1
 				if settings.zeroexit:
-					print_host_output(max_host_len, host, get_separator('ECO'),
+					print_output(host, get_separator('ECO'),
 						'%s exit code %d' % (program, p.returncode)
 					)
-			debug(2, 'worker', 'Exit child (return code: %d)' % p.returncode)
+			debug(settings.debug, 'worker', 'Exit child (return code: %d)' % p.returncode)
 			break
 
-		debug(2, 'worker', 'End processing')
-	debug(2, 'worker', 'Exit; nothing more to process in queue')
+		debug(settings.debug, 'worker', 'End processing')
+	debug(settings.debug, 'worker', 'Exit; nothing more to process in queue')
 # end: def worker()
 
-if __name__ == '__main__':
-	def signal_handler(signal, frame):
-		got_sigint.value = 1
-		sys.stderr.write("\nERROR: Terminated by CTRL+C! Cleaning up, wait a few seconds.\n\n")
-		sleep_sigsafe(3) # wait a bit for the children to terminate too
-		sys.exit(1)
-	signal.signal(signal.SIGINT, signal_handler)
-
+def main():
 	program, settings = usage_and_parse_argv()
 	build_command = ssh_command if program == 'SSH' else rsync_command
 	if not hasattr(settings, 'user'):
@@ -557,7 +546,7 @@ if __name__ == '__main__':
 				print('  [*] SSH binary : %s' % (settings.sshbin))
 				print('  [*] SSH options: %s' % (settings.sshopt))
 		else:
-			print('  [*] executing: %s' % format_command(rsync_command('<host>')))
+			print('  [*] executing: %s' % format_command(rsync_command('<host>', settings)))
 			if settings.verbose:
 				rsync_rsh = os.environ.get('RSYNC_RSH', DEFAULT_RSYNC_RSH)
 				print('  [*] RSYNC_RSH: %s' % (quote_command_argument(rsync_rsh) if rsync_rsh else '(empty)'))
@@ -567,6 +556,7 @@ if __name__ == '__main__':
 
 	# http://stackoverflow.com/questions/1233222/python-multiprocessing-easy-way-to-implement-a-simple-counter
 	counter_lock = Lock()
+	print_lock = Lock()
 
 	# shared memory variables
 	processed_hosts = multiprocessing.sharedctypes.Value('i', 0)
@@ -575,17 +565,25 @@ if __name__ == '__main__':
 	failed_process_hosts = multiprocessing.sharedctypes.Value('i', 0)
 	got_sigint = multiprocessing.sharedctypes.Value('i', 0)
 
+	def signal_handler(signal, frame):
+		got_sigint.value = 1
+		sys.stderr.write("\nERROR: Terminated by CTRL+C! Cleaning up, wait a few seconds.\n\n")
+		sleep_sigsafe(3) # wait a bit for the children to terminate too
+		sys.exit(1)
+	signal.signal(signal.SIGINT, signal_handler)
+
 	procs_list = []
 	for i in range(settings.procs):
 		sleep_sigsafe(float(settings.delay)/float(1000))
 		host_queue.put('*STOP*') # enqueue a marker which terminates the child at the end
 		p = Process(target=worker, args=(
 			host_queue, max_host_len, counter_lock, processed_hosts,
-			zero_ec_hosts, nonzero_ec_hosts, failed_process_hosts, got_sigint, build_command, program
+			zero_ec_hosts, nonzero_ec_hosts, failed_process_hosts, got_sigint, build_command, program,
+			settings, print_lock
 		))
 		p.start()
 		procs_list.append(p)
-		debug(1, 'main', 'Forked PID %d' % p.pid)
+		debug(settings.debug, 'main', 'Forked PID %d' % p.pid)
 		if processed_hosts.value == host_count:
 			# while we manage to fork() enough workers
 			# the already born workers did the whole job,
@@ -618,3 +616,13 @@ if __name__ == '__main__':
 
 	if failed_process_hosts.value or (nonzero_ec_hosts.value and not settings.ignexit):
 		sys.exit(1)
+
+if __name__ == '__main__':
+	start_method = os.environ.get('MPSSH_START_METHOD')
+	if start_method is not None:
+		available_methods = multiprocessing.get_all_start_methods()
+		if start_method not in available_methods:
+			sys.exit(f'ERROR: Invalid MPSSH_START_METHOD {start_method!r}. '
+				f'Choose one of {", ".join(available_methods)}.')
+		multiprocessing.set_start_method(start_method)
+	main()

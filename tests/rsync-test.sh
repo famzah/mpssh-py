@@ -2,6 +2,9 @@
 set -eu
 
 REPO_DIR="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+if [[ -z "${MPSSH_START_METHOD+x}" ]]; then
+	exec bash "$REPO_DIR/tests/run-start-methods.sh" "$0" "$@"
+fi
 MPSSH="$REPO_DIR/mpssh.py"
 TEST_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$TEST_DIR"' EXIT
@@ -56,6 +59,10 @@ function check_status() {
 SSH_VERSION="$("$MPSSH" --version)"
 VERSION="${SSH_VERSION#MPSSH.py }"
 check_output "MPSSH.py $VERSION" "$MPSSH" -V
+for INVALID_METHOD in '' Spawn 'spawn '; do
+	MPSSH_START_METHOD="$INVALID_METHOD" check_status 1 "Invalid MPSSH_START_METHOD '$INVALID_METHOD'" \
+		"$MPSSH" --version
+done
 check_status 0 'mpssh.py -f FILE [options] COMMAND' "$MPSSH" --help
 check_status 0 'mpssh.py -f FILE [options] {push,pull}' "$MPSSH" --help
 check_status 0 'Executes SSH commands and transfers files with "rsync" over SSH on many hosts.' "$MPSSH" --help
