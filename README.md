@@ -12,7 +12,7 @@ Executing the same command in parallel saves time when you work with hundreds of
 
 You can see a sample output at the following page: [Sample-output-of-"mpssh.py"](https://github.com/famzah/mpssh-py/wiki/Sample-output-of-%22mpssh.py%22)
 
-`mpssh.py` executes the standard "ssh" binary from the OpenSSH package. You can control the settings (username, port, hostname) for each host by creating an entry in the "~/.ssh/config" file, as explained by the man page of "ssh_config(5)". You can also define global SSH connect settings in this config file like Connection timeout value, allowed SSH protocol, etc. Alternatively you can specify them as a command-line argument too.
+By default, `mpssh.py` executes the standard `ssh` binary. Configure host aliases and connection settings in `~/.ssh/config`. To pass an SSH option for a single run, use `-O`, for example `-O 'o ConnectTimeout=5'`.
 
 ## Parallel file transfers
 
