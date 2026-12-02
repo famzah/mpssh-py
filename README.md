@@ -37,10 +37,6 @@ Push uses the same remote destination on every host. Pull uses a separate `<dest
 
 ## About `mpssh.py`
 
-`mpssh.py` is a Python fork of the "[mpssh](https://github.com/ndenev/mpssh)" project, originally written in C. The motivation to rewrite it in Python is based on several factors:
+`mpssh.py` is a Python fork of the original C project, [mpssh](https://github.com/ndenev/mpssh).
 
-1. Python is easier to maintain and practically not so slow when working with thousands of hosts.
-1. Python is very portable across UNIX platforms.
-1. Unit tests help catch regressions.
-
-Review the [Wiki pages](https://github.com/famzah/mpssh-py/wiki) for more info.
+For more information, see the [project wiki](https://github.com/famzah/mpssh-py/wiki).
