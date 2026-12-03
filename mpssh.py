@@ -28,6 +28,8 @@ import multiprocessing.sharedctypes
 
 RSYNC_DIRECTIONS = ('push', 'pull')
 DEFAULT_RSYNC_RSH = 'ssh -o BatchMode=yes'
+SSH_FALLBACK_BIN = '/usr/bin/ssh'
+DEFAULT_SSH_OPTION = '-o BatchMode=yes'
 USERNAME_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9._-]*')
 HOSTNAME_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9._-]*')
 IPV6_ZONE_ID_RE = re.compile(r'[A-Za-z0-9._-]+')
@@ -134,11 +136,13 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 	common_group.add_argument('-V', '--version', action='version', version='MPSSH.py %s' % prog_version)
 	if ssh_options:
 		ssh_group = parser.add_argument_group('SSH mode options')
-		ssh_group.add_argument('-S', '--sshbin', help='SSH binary path',
-			default=which('ssh', '/usr/bin/ssh'), required=False, type=str)
+		ssh_group.add_argument('-S', '--sshbin',
+			help=f'SSH binary path. Uses ssh on PATH, falling back to {SSH_FALLBACK_BIN}.',
+			default=argparse.SUPPRESS, type=str)
 		ssh_group.add_argument('-O', '--sshopt',
-			help='additional SSH options; may be specified many times; skip the leading dash',
-			default=['o BatchMode=yes'], required=False, type=str, action='append')
+			help='Add an SSH option without its leading dash. Repeat as needed. '
+				f'Always passes {DEFAULT_SSH_OPTION} first.',
+			default=argparse.SUPPRESS, type=str, action='append')
 	return parser
 
 def usage_and_parse_argv():
@@ -146,8 +150,6 @@ def usage_and_parse_argv():
 	# Find the command position using the same options as the SSH parser. Leave
 	# everything after it alone, since native rsync flags can use those names too.
 	probe = argument_parser(require_host_file=False)
-	# Track explicitly supplied SSH options without changing SSH mode defaults.
-	probe.set_defaults(sshbin=None, sshopt=None)
 	probe.add_argument('command_line', nargs=argparse.REMAINDER, metavar='COMMAND',
 		help=argparse.SUPPRESS)
 	prefix, _ = probe.parse_known_args(argv)
@@ -158,13 +160,15 @@ def usage_and_parse_argv():
 	if not is_transfer:
 		parser.add_argument('command', metavar='COMMAND', help=argparse.SUPPRESS)
 		args = parser.parse_args(argv)
-		args.sshopt = ['-%s' % option for option in args.sshopt]
+		if not hasattr(args, 'sshbin'):
+			args.sshbin = which('ssh', SSH_FALLBACK_BIN)
+		args.sshopt = [DEFAULT_SSH_OPTION] + ['-%s' % option for option in getattr(args, 'sshopt', [])]
 		return 'SSH', args
 
 	if command_escaped:
 		parser.error('put push or pull before --, followed by at least one source and a destination')
-	for option, value in (('-S/--sshbin', prefix.sshbin), ('-O/--sshopt', prefix.sshopt)):
-		if value is not None:
+	for option, dest in (('-S/--sshbin', 'sshbin'), ('-O/--sshopt', 'sshopt')):
+		if hasattr(prefix, dest):
 			parser.error(f'{option} is only available for SSH commands. '
 				"For transfers, use rsync's -e/--rsh after push or pull.")
 	parser.add_argument('direction', choices=RSYNC_DIRECTIONS, help=argparse.SUPPRESS)

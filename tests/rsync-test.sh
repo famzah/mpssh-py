@@ -68,6 +68,14 @@ check_status 0 'mpssh.py -f FILE [options] {push,pull}' "$MPSSH" --help
 check_status 0 'Executes SSH commands and transfers files with "rsync" over SSH on many hosts.' "$MPSSH" --help
 check_status 0 "mpssh.py -f hosts.txt pull -av -- '/etc/passwd*' ./backup/" "$MPSSH" --help
 check_status 0 'mpssh.py -f hosts.txt pull -av -- /etc/{passwd,passwd-} ./backup/' "$MPSSH" --help
+SSH_HELP="$(COLUMNS=80 "$MPSSH" -h)"
+SSH_HELP="${SSH_HELP#*SSH mode options:}"
+SSH_HELP="${SSH_HELP%%=== SSH mode ===*}"
+if [[ "$SSH_HELP" != *'ssh on PATH'* || "$SSH_HELP" != *'/usr/bin/ssh'* ||
+	"$SSH_HELP" != *'-o BatchMode=yes'* || "$SSH_HELP" == *'(default:'* ]]; then
+	printf 'Unexpected SSH option help:\n%s\n' "$SSH_HELP" >&2
+	exit 1
+fi
 for DIRECTION in push pull; do
 	check_status 0 'rsync mode arguments:' "$MPSSH" -f "$TEST_DIR/missing-hosts" "$DIRECTION" --help
 	check_status 0 'rsync mode arguments:' "$MPSSH" "$DIRECTION" -h
