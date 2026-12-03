@@ -108,7 +108,7 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 	common_group.add_argument('-u', '--user', help='force SSH login as this username (default: current user)',
 		default=argparse.SUPPRESS, type=parse_username)
 	common_group.add_argument('-p', '--procs', help='number of parallel SSH or rsync processes',
-		default=100, required=False, type=int, metavar='NPROC')
+		default=100, required=False, type=parse_positive_int, metavar='NPROC')
 	common_group.add_argument('-H', '--noheader', help='do not show the header info',
 		action='store_true', required=False)
 	common_group.add_argument('-l', '--maxlen', help='wrap remote output lines at this length',

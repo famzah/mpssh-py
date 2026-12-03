@@ -282,6 +282,10 @@ for MODE in ssh push pull; do
 		"$MPSSH" "${COMMON[@]}" -l 0 "${COMMAND[@]}"
 	check_status 2 'argument -l/--maxlen: must be a positive integer' \
 		"$MPSSH" "${COMMON[@]}" --maxlen=-1 "${COMMAND[@]}"
+	check_status 2 'argument -p/--procs: must be a positive integer' \
+		"$MPSSH" "${COMMON[@]}" -p 0 "${COMMAND[@]}"
+	check_status 2 'argument -p/--procs: must be a positive integer' \
+		"$MPSSH" "${COMMON[@]}" --procs -1 "${COMMAND[@]}"
 done
 
 for USERNAME in a:b a/b a@b '[alice]' -alice .alice '' 'alice bob' $'alice\n' 'josé' 'use current user'; do
