@@ -212,11 +212,11 @@ RSYNC_TEST_STATUS=23 check_output "atlas -> rsync -- './local file' deploy@atlas
 	"$MPSSH" "${COMMON[@]}" --dry-run push -- './local file' /remote/
 RSYNC_RSH='ssh -p 2222' RSYNC_TEST_STATUS=23 check_output "atlas -> rsync -- './local file' deploy@atlas:/remote/" \
 	"$MPSSH" "${COMMON[@]}" --dry-run push -- './local file' /remote/
-check_output "atlas -> /missing/ssh '-o NumberOfPasswordPrompts=0' deploy@atlas 'echo a b'" \
+check_output "atlas -> /missing/ssh '-o BatchMode=yes' deploy@atlas 'echo a b'" \
 	"$MPSSH" "${COMMON[@]}" 'echo a b' -S /missing/ssh --dry-run
-check_output "atlas -> /missing/ssh '-o NumberOfPasswordPrompts=0' deploy@atlas /usr/local/bin/push" \
+check_output "atlas -> /missing/ssh '-o BatchMode=yes' deploy@atlas /usr/local/bin/push" \
 	"$MPSSH" "${COMMON[@]}" -S /missing/ssh --dry-run /usr/local/bin/push
-check_output "atlas -> /missing/ssh '-o NumberOfPasswordPrompts=0' push@atlas uptime" \
+check_output "atlas -> /missing/ssh '-o BatchMode=yes' push@atlas uptime" \
 	"$MPSSH" "${COMMON[@]}" -u push -S /missing/ssh --dry-run -- uptime
 # Dry-run lines aren't wrapped at --maxlen
 LONG_PATH="/remote/$(printf 'x%.0s' {1..100})/"
@@ -301,7 +301,7 @@ if [[ -e "$TEST_DIR/invalid-user-called" ]]; then
 	exit 1
 fi
 
-check_output "atlas -> $TEST_DIR/ssh-stub '-o NumberOfPasswordPrompts=0' _Deploy.01-ops@atlas uptime" \
+check_output "atlas -> $TEST_DIR/ssh-stub '-o BatchMode=yes' _Deploy.01-ops@atlas uptime" \
 	"$MPSSH" "${DEFAULTS[@]}" --noheader --dry-run -u _Deploy.01-ops -S "$TEST_DIR/ssh-stub" uptime
 check_output 'atlas -> rsync -- source _Deploy.01-ops@atlas:backup' \
 	"$MPSSH" "${DEFAULTS[@]}" --noheader --dry-run -u _Deploy.01-ops push -- source backup
@@ -343,7 +343,7 @@ EOF
 )" "$MPSSH" "${COMMON[@]}" -f "$TEST_DIR/valid-hosts" --dry-run push -- s d
 
 ln -s "$MPSSH" "$TEST_DIR/custom-name"
-check_output "atlas -> /missing/ssh '-o NumberOfPasswordPrompts=0' deploy@atlas uptime" \
+check_output "atlas -> /missing/ssh '-o BatchMode=yes' deploy@atlas uptime" \
 	"$TEST_DIR/custom-name" "${COMMON[@]}" -S /missing/ssh --dry-run uptime
 check_output "atlas -> rsync -- s $(id -run)@atlas:d" \
 	"$TEST_DIR/custom-name" "${DEFAULTS[@]}" --noheader --dry-run push -- s d

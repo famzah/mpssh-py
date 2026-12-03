@@ -138,7 +138,7 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 			default=which('ssh', '/usr/bin/ssh'), required=False, type=str)
 		ssh_group.add_argument('-O', '--sshopt',
 			help='additional SSH options; may be specified many times; skip the leading dash',
-			default=['o NumberOfPasswordPrompts=0'], required=False, type=str, action='append')
+			default=['o BatchMode=yes'], required=False, type=str, action='append')
 	return parser
 
 def usage_and_parse_argv():
