@@ -68,11 +68,12 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 	)
 	rsync_epilog = (
 		'=== rsync mode ===\n\n'
+		'  Put %(prog)s options before push or pull and rsync options after it.\n'
 		'  Use exactly one -- before the transfer paths.\n\n'
-		'  rsync runs SSH through the RSYNC_RSH environment variable. Unless it is\n'
-		'  already set, it defaults to ' + quote_command_argument(DEFAULT_RSYNC_RSH) +
-		', which disables SSH\n'
-		"  prompts. rsync's -e or --rsh overrides it.\n\n"
+		'  Before push or pull, --dry-run prints commands without connecting.\n'
+		"  After push or pull, --dry-run connects to hosts for rsync's preview.\n\n"
+		f'  When RSYNC_RSH is unset, %(prog)s sets it to {quote_command_argument(DEFAULT_RSYNC_RSH)}.\n'
+		"  rsync's -e or --rsh after push or pull overrides it.\n\n"
 		'  Push a local directory to each host:\n\n'
 		'    %(prog)s -f hosts.txt push -av -- ./local/ /remote/\n\n'
 		'  Quoting matters when pulling. Quote wildcards (*, ?, [...]) so they expand\n'
@@ -83,11 +84,11 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 		'    %(prog)s -f hosts.txt pull -av -- /etc/{passwd,passwd-} ./backup/'
 	)
 	if ssh_options:
-		parser.description = 'Executes SSH commands and transfers files with "rsync" over SSH on many hosts.'
+		parser.description = 'Runs SSH commands and rsync file transfers on many hosts in parallel.'
 		parser.usage = '%(prog)s -f FILE [options] COMMAND\n       ' + rsync_usage
 		parser.epilog = ssh_epilog + rsync_epilog
 	else:
-		parser.description = 'Transfers files with "rsync" over SSH on many hosts.'
+		parser.description = 'Runs rsync file transfers over SSH on many hosts in parallel.'
 		parser.usage = rsync_usage
 		parser.epilog = rsync_epilog
 	# The positional arguments are parsed outside argparse in rsync mode, so
@@ -105,13 +106,13 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 	common_group = parser.add_argument_group('SSH and rsync mode options' if ssh_options else 'options')
 	common_group.add_argument('-h', '--help', action='help', help='show this help message and exit')
 	common_group.add_argument('-f', '--file', help='name of the file with the list of hosts',
-		default=None, required=require_host_file, type=str)
+		default=argparse.SUPPRESS, required=require_host_file, type=str)
 	common_group.add_argument('-u', '--user',
 		help='SSH login name. If omitted, SSH uses the configured User or falls back to the current local user.',
 		default=argparse.SUPPRESS, type=parse_username)
 	common_group.add_argument('-p', '--procs', help='number of parallel SSH or rsync processes',
 		default=100, required=False, type=parse_positive_int, metavar='NPROC')
-	common_group.add_argument('-H', '--noheader', help='do not show the header info',
+	common_group.add_argument('-H', '--noheader', help='do not show the header and summary',
 		action='store_true', required=False)
 	common_group.add_argument('-l', '--maxlen', help='wrap remote output lines at this length',
 		default=80, required=False, type=parse_positive_int, metavar='CHARS')
