@@ -21,7 +21,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 podman pod create --name "$POD" --network none --share net \
 	--infra-image registry.k8s.io/pause:3.10 >/dev/null
-podman run -d --pod "$POD" --name "$RUNNER" -v "$REPO_DIR:/repo:ro" \
+podman run -d --init --pod "$POD" --name "$RUNNER" -v "$REPO_DIR:/repo:ro" \
 	-w /repo/tests "$IMAGE" sleep infinity >/dev/null
 
 run_as_tester ssh-keygen -q -t ed25519 -N '' -f "/home/$USER_NAME/.ssh/id_ed25519"
@@ -39,7 +39,7 @@ while read -r HOST; do
 	[[ -n "$HOST" && "$HOST" != \#* ]] || continue
 	IP="$(address "$HOST")"
 	SERVER="$POD-$HOST"
-	podman run -d --pod "$POD" --name "$SERVER" --hostname "$HOST" \
+	podman run -d --init --pod "$POD" --name "$SERVER" --hostname "$HOST" \
 		"$IMAGE" sleep infinity >/dev/null
 	# Collect the public host key through Podman before making any SSH connections.
 	HOST_KEY="$(podman exec "$SERVER" sh -ec '
