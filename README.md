@@ -12,7 +12,7 @@ Executing the same command in parallel saves time when you work with hundreds of
 
 You can see a sample output at the following page: [Sample-output-of-"mpssh.py"](https://github.com/famzah/mpssh-py/wiki/Sample-output-of-%22mpssh.py%22)
 
-By default, `mpssh.py` executes the standard `ssh` binary with `-o BatchMode=yes`. Configure host aliases and connection settings in `~/.ssh/config`. To pass an SSH option for a single run, use `-O`, for example `-O 'o ConnectTimeout=5'`.
+In SSH command mode, `mpssh.py` executes the standard `ssh` binary by default. It always passes `-o BatchMode=yes` first. Use `-O` to append an SSH option for a single run, for example `-O 'o ConnectTimeout=5'`. Configure host aliases and connection settings in `~/.ssh/config`.
 
 ## Parallel file transfers
 
