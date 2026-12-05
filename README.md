@@ -33,6 +33,34 @@ Push uses the same remote destination on every host. Pull uses a separate `<dest
 
 `mpssh.py` exits with status `1` if any transfer fails. Use `--ignexit` to ignore nonzero `rsync` exit codes in the overall exit status.
 
+## Running the tests
+
+Run the two local regression suites from the repository root. Both run without network connections.
+
+```sh
+bash tests/output-test.sh
+bash tests/rsync-test.sh
+```
+
+- `output-test.sh` uses a fake SSH executable that runs each command in local Bash. It checks stdout and stderr formatting and ordering, partial lines, large output, exit codes, signals, and output from parallel hosts.
+- `rsync-test.sh` uses a fake `rsync` to check push and pull arguments, transport options, dry runs, and error handling. It also checks CLI input validation. When `rsync` is installed, it pushes and pulls real files between temporary directories using a local shell in place of SSH.
+
+`mpssh.py` normally uses Python's default multiprocessing start method. With `MPSSH_START_METHOD` unset, each local suite tests every available method. To run a suite with just one, set the variable to a supported lowercase name (`fork`, `spawn`, or `forkserver`), for example `MPSSH_START_METHOD=spawn bash tests/output-test.sh`.
+
+### Tests with real SSH connections
+
+`tests/unit-test.sh` starts with local stand-ins for SSH, then opens real SSH connections. The local output suite covers many of the same formatting and exit-status cases. The unit script also checks verbose SSH option reporting, rejected logins, refused connections, connection timeouts, and what SSH reports when a remote command hits its CPU limit.
+
+In `~/.ssh/config`, map the aliases from [tests/testhosts.txt](tests/testhosts.txt) to test hosts where your SSH user can log in without prompts. Configure the two aliases from [tests/failhosts.txt](tests/failhosts.txt) so one refuses the connection and the other times out. Run the commands below with your SSH login name in place of `login-username`. The setup script creates or removes `mpssh-ok.flag` in the remote user's home directory on each test host.
+
+```sh
+cd tests
+bash init-hosts.sh login-username
+bash unit-test.sh login-username
+```
+
+Review any diffs the script prints. They show where output differs from the fixtures in [tests/r/](tests/r/), and the script can exit with status zero despite a mismatch.
+
 ## About `mpssh.py`
 
 `mpssh.py` is a Python fork of the original C project, [mpssh](https://github.com/ndenev/mpssh).
