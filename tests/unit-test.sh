@@ -146,6 +146,15 @@ utest 'non printable strip nowarn'    "-u $LUSER -f ./singlehost.txt -B" "$CMD" 
 utest 'non printable nostrip nowarn1' "-u $LUSER -f ./singlehost.txt -b" "$CMD" 'cat'
 utest 'non printable nostrip nowarn2' "-u $LUSER -f ./singlehost.txt -b -B" "$CMD" 'cat'
 
+function check_mode() {
+	local FILE_PATH="$1" EXPECTED="$2" ACTUAL
+	ACTUAL=$(stat -c '%a' -- "$FILE_PATH")
+	if [[ "$ACTUAL" != "$EXPECTED" ]]; then
+		printf 'Expected mode %s on %s, got %s\n' "$EXPECTED" "$FILE_PATH" "$ACTUAL" >&2
+		return 1
+	fi
+}
+
 if [[ ${1:-} == --rsync ]]; then
 	start_test 'real rsync push and pull with independent remote homes'
 
@@ -153,9 +162,10 @@ if [[ ${1:-} == --rsync ]]; then
 
 	FILE="mpssh-rsync-$(date +%s.%6N)"
 	printf 'pushed by the runner\n' > "$TEST_DIR/$FILE"
+	chmod 644 "$TEST_DIR/$FILE"
 	mkdir "$TEST_DIR/pulled" "$TEST_DIR/expected"
 
-	"${TRANSFER[@]}" push -- "$TEST_DIR/$FILE" ./
+	"${TRANSFER[@]}" push --perms --chmod=607 -- "$TEST_DIR/$FILE" ./
 
 	while read -r HOST; do
 		[[ -n "$HOST" && "$HOST" != \#* ]] || continue
@@ -166,10 +176,14 @@ if [[ ${1:-} == --rsync ]]; then
 		{ cat "$TEST_DIR/$FILE"; echo "$HOST"; } > "$TEST_DIR/expected/$HOST/$FILE"
 	done < ./testhosts.txt
 
-	"${TRANSFER[@]}" pull -- "$FILE" "$TEST_DIR/pulled/"
+	"${TRANSFER[@]}" pull --perms -- "$FILE" "$TEST_DIR/pulled/"
 	"${TRANSFER[@]}" "rm -- '$FILE'"
 
 	diff -ru "$TEST_DIR/expected" "$TEST_DIR/pulled"
+	check_mode "$TEST_DIR/$FILE" 644
+	for PULLED_FILE in "$TEST_DIR/pulled"/*/"$FILE"; do
+		check_mode "$PULLED_FILE" 607
+	done
 fi
 
 echo 'All tests passed'

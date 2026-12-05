@@ -55,7 +55,7 @@ With rootless Podman on Linux, run the disposable SSH and rsync testbed from the
 bash tests/podman-test.sh
 ```
 
-The script builds one image and starts a runner and nine SSH servers in a pod with a private loopback network. Each server has its own writable home. The runner mounts the checkout read-only, generates a temporary client key, and collects each server's fresh public host key through Podman before connecting with strict host-key checking. The connection-failure tests use a closed port and a pod-local firewall rule. The rsync test pushes a file to the same path on every server, marks each copy with its host alias, and checks the contents pulled from each server.
+The script builds one image and starts a runner and nine SSH servers in a pod with a private loopback network. Each server has its own writable home. The runner mounts this checkout read-only.
 
 The first run needs network access to fetch images and install packages. The script removes its pod on completion, failure, or Ctrl-C. If it is forcibly killed, use the `podman pod rm -f` command it prints at startup. Podman keeps the built image for subsequent runs.
 
