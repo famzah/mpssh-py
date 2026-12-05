@@ -13,7 +13,6 @@ import sys
 import time
 import datetime
 import select
-import pwd
 import signal
 import argparse
 import re
@@ -107,7 +106,8 @@ def argument_parser(*, ssh_options=True, require_host_file=True):
 	common_group.add_argument('-h', '--help', action='help', help='show this help message and exit')
 	common_group.add_argument('-f', '--file', help='name of the file with the list of hosts',
 		default=None, required=require_host_file, type=str)
-	common_group.add_argument('-u', '--user', help='force SSH login as this username (default: current user)',
+	common_group.add_argument('-u', '--user',
+		help='SSH login name. If omitted, SSH uses the configured User or falls back to the current local user.',
 		default=argparse.SUPPRESS, type=parse_username)
 	common_group.add_argument('-p', '--procs', help='number of parallel SSH or rsync processes',
 		default=100, required=False, type=parse_positive_int, metavar='NPROC')
@@ -299,8 +299,11 @@ def sleep_sigsafe(t): # a sleep() safe to signal interruption; if we got interru
 			break
 		time.sleep(diff)
 
+def ssh_target(host, settings):
+	return '%s@%s' % (settings.user, host) if hasattr(settings, 'user') else host
+
 def ssh_command(host, settings):
-	return [settings.sshbin, *settings.sshopt, '%s@%s' % (settings.user, host), settings.command]
+	return [settings.sshbin, *settings.sshopt, ssh_target(host, settings), settings.command]
 
 def parse_ip_address(host):
 	try:
@@ -344,10 +347,10 @@ def is_valid_host(host):
 def rsync_command(host, settings):
 	address = parse_ip_address(host)
 	if address is not None and address.version == 6:
-		remote_host = '[%s]' % host # rsync splits "user@host:path" at the first ":" otherwise
+		remote_host = '[%s]' % host # rsync needs brackets to distinguish IPv6 colons from the path separator
 	else:
 		remote_host = host
-	remote = '%s@%s:' % (settings.user, remote_host)
+	remote = ssh_target(remote_host, settings) + ':'
 	if settings.direction == 'push':
 		sources = settings.sources
 		destination = remote + settings.destination
@@ -496,11 +499,6 @@ def worker(input, max_host_len, counter_lock, processed_hosts, zero_ec_hosts, no
 def main():
 	program, settings = usage_and_parse_argv()
 	build_command = ssh_command if program == 'SSH' else rsync_command
-	if not hasattr(settings, 'user'):
-		try:
-			settings.user = parse_username(pwd.getpwuid(os.getuid()).pw_name)
-		except argparse.ArgumentTypeError as e:
-			sys.exit(f'ERROR: The current account has an {e} Supply a username with -u/--user.')
 
 	parsed_hosts = []
 	try:
@@ -545,7 +543,10 @@ def main():
 		print()
 		print('  [*] read (%d) hosts from the list' % host_count) # Queue.qsize() returns the approximate size
 		if program == 'SSH':
-			print('  [*] executing "%s" as user "%s"' % (settings.command, settings.user))
+			message = '  [*] executing "%s"' % settings.command
+			if hasattr(settings, 'user'):
+				message += ' as user "%s"' % settings.user
+			print(message)
 			if settings.verbose:
 				print('  [*] SSH binary : %s' % (settings.sshbin))
 				print('  [*] SSH options: %s' % (settings.sshopt))

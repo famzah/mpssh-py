@@ -316,6 +316,18 @@ check_output 'atlas -> rsync -- source _Deploy.01-ops@atlas:backup' \
 check_output 'atlas -> rsync -- _Deploy.01-ops@atlas:source backup/atlas/' \
 	"$MPSSH" "${DEFAULTS[@]}" --noheader --dry-run -u _Deploy.01-ops pull -- source backup
 
+check_output 'atlas -> <-o BatchMode=yes>
+atlas -> <atlas>
+atlas -> <uptime>' "$MPSSH" "${DEFAULTS[@]}" --noheader -S "$TEST_DIR/ssh-stub" uptime
+check_status 0 '  [*] executing "uptime"'$'\n' \
+	"$MPSSH" "${DEFAULTS[@]}" --dry-run -S "$TEST_DIR/ssh-stub" uptime
+check_output "$(cat <<'EOF'
+::1          -> rsync -- '[::1]:source' backup/::1/
+fe80::2%eth0 -> rsync -- '[fe80::2%eth0]:source' backup/fe80::2%eth0/
+atlas        -> rsync -- atlas:source backup/atlas/
+EOF
+)" "$MPSSH" "${DEFAULTS[@]}" --noheader -f "$TEST_DIR/ipv6-hosts" --dry-run pull -- source backup
+
 function check_invalid_hosts() {
 	local MESSAGE="Invalid host $1 in '$TEST_DIR/invalid-hosts'." DIRECTION
 	local OPTIONS=("${COMMON[@]}" -f "$TEST_DIR/invalid-hosts")
@@ -353,7 +365,7 @@ EOF
 ln -s "$MPSSH" "$TEST_DIR/custom-name"
 check_output "atlas -> /missing/ssh '-o BatchMode=yes' deploy@atlas uptime" \
 	"$TEST_DIR/custom-name" "${COMMON[@]}" -S /missing/ssh --dry-run uptime
-check_output "atlas -> rsync -- s $(id -run)@atlas:d" \
+check_output 'atlas -> rsync -- s atlas:d' \
 	"$TEST_DIR/custom-name" "${DEFAULTS[@]}" --noheader --dry-run push -- s d
 
 function check_real_rsync() (

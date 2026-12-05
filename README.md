@@ -1,8 +1,6 @@
 `mpssh.py` executes an SSH command simultaneously on many hosts. You can also use it to securely transfer files to or from many hosts in parallel using `rsync` over SSH. You need to be able to authenticate to those hosts without prompts, for example with public key authentication or Kerberos.
 
-List one hostname or IP address per line. Use dotted-decimal IPv4 addresses and write IPv6 addresses without brackets, with an optional zone ID like `fe80::1%eth0`. Set per-host ports in `~/.ssh/config`.
-
-The login name defaults to your local username. Use `-u` or `--user` to specify a different login name.
+List one hostname or IP address per line. Use dotted-decimal IPv4 addresses and write IPv6 addresses without brackets, with an optional zone ID like `fe80::1%eth0`. Configure per-host settings such as `User` and `Port` in `~/.ssh/config`.
 
 Use `-p` to limit how many hosts are processed at once. The default is 100.
 

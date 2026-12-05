@@ -18,7 +18,7 @@ FAILED=0
 
 cat > "$TEST_DIR/ssh" <<'EOF'
 #!/bin/bash
-# Called as: ssh [options] user@host COMMAND
+# Called as: ssh [options] [user@]host COMMAND
 export MPSSH_TEST_HOST="${@: -2:1}"
 exec /bin/bash -c "${@: -1}"
 EOF

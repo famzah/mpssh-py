@@ -24,7 +24,7 @@
 #     Hostname 192.168.100.1
 #
 # Adding hosts this way has the benefit that you can also use them
-# with the standard "ssh" command, like "ssh user@myhost-example".
+# with the standard "ssh" command, like "ssh myhost-example".
 #
 
 # standard hostnames
