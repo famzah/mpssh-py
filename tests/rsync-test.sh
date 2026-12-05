@@ -250,6 +250,10 @@ PATHS_ERROR='provide at least one source and a destination after --'
 SSH_BIN_ERROR="-S/--sshbin is only available for SSH commands. For transfers, use rsync's -e/--rsh after push or pull."
 SSH_OPT_ERROR="-O/--sshopt is only available for SSH commands. For transfers, use rsync's -e/--rsh after push or pull."
 for DIRECTION in push pull; do
+	check_status 2 'unrecognized arguments: --itemize-changes' \
+		"$MPSSH" "${COMMON[@]}" --itemize-changes "$DIRECTION" -- source destination
+	check_status 0 $'atlas -> <--itemize-changes>\natlas -> <-->' \
+		"$MPSSH" "${COMMON[@]}" "$DIRECTION" --itemize-changes -- source destination
 	check_status 2 'the following arguments are required: -f/--file' "$MPSSH" "$DIRECTION"
 	check_status 2 "$SEPARATOR_ERROR" "$MPSSH" "${COMMON[@]}" --dry-run "$DIRECTION"
 	check_status 2 "$SEPARATOR_ERROR" "$MPSSH" "${COMMON[@]}" --dry-run "$DIRECTION" -v
@@ -396,7 +400,8 @@ EOF
 	mkdir 'backup:files'
 	REAL_OPTS=(--noheader --delay 0 -p 2 -u deploy -f hosts)
 	TRANSFER_OPTS=(-a --rsh ./local-rsh)
-	"$MPSSH" "${REAL_OPTS[@]}" push "${TRANSFER_OPTS[@]}" -- "${PUSH_FILES[@]}" incoming/
+	check_status 0 'atlas -> <f+++++++++ plain' \
+		"$MPSSH" "${REAL_OPTS[@]}" push "${TRANSFER_OPTS[@]}" --itemize-changes -- "${PUSH_FILES[@]}" incoming/
 	"$MPSSH" "${REAL_OPTS[@]}" pull "${TRANSFER_OPTS[@]}" -- './source:one' outgoing/two './backup:files/'
 	for HOST in atlas ::1; do
 		for FILE in "${PUSH_FILES[@]}"; do
