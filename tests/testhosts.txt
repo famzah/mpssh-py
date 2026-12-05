@@ -5,7 +5,8 @@
 # Because the hostnames are statically predefined in the list files,
 # we need to define them in "~/.ssh/config", in order to associate them with real hosts.
 #
-# All executed test commands are safe. They do not alter the file-system or do anything dangerous.
+# The optional --rsync test writes a temporary file in each login user's home.
+# End the last line with a newline so the shell loops read the final host.
 #
 # Sample "~/.ssh/config" entries:
 #

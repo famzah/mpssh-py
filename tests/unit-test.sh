@@ -1,22 +1,44 @@
 #!/bin/bash
-set -u
+set -eu
 
 MPSSH_BIN='../mpssh.py'
 DEF_OPT='--delay 0'
 
-[ "$#" -eq 1 ] || {
-	echo "Usage: $0 login-username" >&2
+if [[ $# != 1 && ! ( $# == 2 && $2 == --rsync ) ]]; then
+	echo "Usage: $0 login-username [--rsync]" >&2
 	exit 1
-}
+fi
 
 LUSER="$1" ; shift
+CURRENT_TEST='suite setup'
+TEST_DIR=''
+function finish() {
+	local STATUS=$?
+	if (( STATUS != 0 )); then
+		printf 'FAIL: %s (exit status %d)\n' "$CURRENT_TEST" "$STATUS" >&2
+	fi
+	if [[ -n "$TEST_DIR" ]]; then
+		rm -rf -- "$TEST_DIR"
+	fi
+}
+trap finish EXIT
+if [[ $(tail -c 1 ./testhosts.txt | wc -l) -ne 1 ]]; then
+	echo 'testhosts.txt must end with a newline.' >&2
+	exit 1
+fi
+TEST_DIR="$(mktemp -d)"
+
+function start_test() {
+	CURRENT_TEST="$1"
+	echo "Test: $CURRENT_TEST"
+}
 
 function utest_status() {
 	local EXPECTED="$1"
 	shift
 	local STATUS=0
 
-	echo "Test: exit status $EXPECTED ($*)"
+	start_test "exit status $EXPECTED ($*)"
 	"$MPSSH_BIN" $DEF_OPT --noheader -f ./fakehosts.txt "$@" /bin/true >/dev/null || STATUS=$?
 	if [ "$STATUS" -ne "$EXPECTED" ]; then
 		echo "Expected exit status $EXPECTED, got $STATUS" >&2
@@ -41,9 +63,9 @@ function utest() {
 		MPSSH_SSHOPT="$5" # or else we can't properly pass it
 	fi
 
-	local TMPF="$(mktemp)"
+	local TMPF="$TEST_DIR/actual"
 
-	echo "Test: $ID"
+	start_test "$ID"
 	if [ "$MPSSH_SSHOPT" != '' ]; then
 		"$MPSSH_BIN" $DEF_OPT $MPSSH_OPT -O "$MPSSH_SSHOPT" "$SSH_CMD" | eval "$FILTER" > "$TMPF"
 	else
@@ -55,9 +77,12 @@ function utest() {
 	# mask the version
 	perl -pi -e 's/^(MPSSH.py - Mass parallel SSH in Python \(Version )\d\.\d(\).*)$/$1x.y$2/' "$TMPF"
 
-	diff -u "$TMPF" "r/$ID"
-
-	rm "$TMPF"
+	if [[ "$FILTER" == *sort* ]]; then
+		# Compare multisets after masking, independent of the fixture author's locale.
+		diff -u <(LC_ALL=C sort "r/$ID") <(LC_ALL=C sort "$TMPF")
+	else
+		diff -u "r/$ID" "$TMPF"
+	fi
 }
 
 CMD='command1 arg1 arg2'
@@ -96,6 +121,7 @@ END="$(date +%s)"
 TDIFF="$(( $END - $START ))"
 if [ $TDIFF -gt 5 ]; then
 	echo "Test took too much time ($TDIFF seconds) -- ConnectTimeout not working?" >&2
+	exit 1
 fi
 
 CMD='/bin/true'
@@ -119,3 +145,29 @@ utest 'non printable strip warn'      "-u $LUSER -f ./singlehost.txt" "$CMD" 'ca
 utest 'non printable strip nowarn'    "-u $LUSER -f ./singlehost.txt -B" "$CMD" 'cat'
 utest 'non printable nostrip nowarn1' "-u $LUSER -f ./singlehost.txt -b" "$CMD" 'cat'
 utest 'non printable nostrip nowarn2' "-u $LUSER -f ./singlehost.txt -b -B" "$CMD" 'cat'
+
+if [[ ${1:-} == --rsync ]]; then
+	start_test 'real rsync push and pull with independent remote homes'
+
+	TRANSFER=("$MPSSH_BIN" --delay 0 -u "$LUSER" -f ./testhosts.txt)
+
+	FILE="mpssh-rsync-$(date +%s.%6N)"
+	printf 'pushed by the runner\n' > "$TEST_DIR/$FILE"
+	mkdir "$TEST_DIR/pulled" "$TEST_DIR/expected"
+
+	"${TRANSFER[@]}" push -- "$TEST_DIR/$FILE" ./
+
+	while read -r HOST; do
+		[[ -n "$HOST" && "$HOST" != \#* ]] || continue
+
+		# Stamp the same remote path differently on each host to catch mixed-up pulls.
+		printf '%s\n' "$HOST" | ssh -o BatchMode=yes "$LUSER@$HOST" "cat >> '$FILE'"
+		mkdir "$TEST_DIR/expected/$HOST"
+		{ cat "$TEST_DIR/$FILE"; echo "$HOST"; } > "$TEST_DIR/expected/$HOST/$FILE"
+	done < ./testhosts.txt
+
+	"${TRANSFER[@]}" pull -- "$FILE" "$TEST_DIR/pulled/"
+	"${TRANSFER[@]}" "rm -- '$FILE'"
+
+	diff -ru "$TEST_DIR/expected" "$TEST_DIR/pulled"
+fi
