@@ -149,7 +149,7 @@ utest 'non printable nostrip nowarn2' "-u $LUSER -f ./singlehost.txt -b -B" "$CM
 if [[ ${1:-} == --rsync ]]; then
 	start_test 'real rsync push and pull with independent remote homes'
 
-	TRANSFER=("$MPSSH_BIN" --delay 0 -u "$LUSER" -f ./testhosts.txt)
+	TRANSFER=("$MPSSH_BIN" -H --delay 0 -u "$LUSER" -f ./testhosts.txt)
 
 	FILE="mpssh-rsync-$(date +%s.%6N)"
 	printf 'pushed by the runner\n' > "$TEST_DIR/$FILE"
@@ -171,3 +171,5 @@ if [[ ${1:-} == --rsync ]]; then
 
 	diff -ru "$TEST_DIR/expected" "$TEST_DIR/pulled"
 fi
+
+echo 'All tests passed'
