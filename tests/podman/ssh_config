@@ -1,0 +1,32 @@
+Host test1.mpssh
+    HostName 127.0.0.1
+Host test2.mpssh
+    HostName 127.0.0.2
+Host test3.mpssh
+    HostName 127.0.0.3
+Host test4.mpssh
+    HostName 127.0.0.4
+Host test50.mpssh
+    HostName 127.0.0.50
+Host test6.mpssh
+    HostName 127.0.0.6
+Host test7.mpssh
+    HostName 127.0.0.7
+Host test8.mpssh
+    HostName 127.0.0.8
+Host test9.mpssh
+    HostName 127.0.0.9
+
+Host refused.mpssh
+    HostName 127.0.1.1
+Host timeout.mpssh
+    HostName 127.0.1.2
+
+Host test*.mpssh
+    ConnectionAttempts 5
+
+Host *.mpssh
+    BatchMode yes
+    IdentitiesOnly yes
+    IdentityFile ~/.ssh/id_ed25519
+    StrictHostKeyChecking yes

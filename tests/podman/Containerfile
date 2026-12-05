@@ -1,0 +1,12 @@
+FROM docker.io/library/debian:trixie-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        bash diffutils iptables openssh-client openssh-server perl python3 rsync \
+    && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*_key* \
+    && useradd --create-home --shell /bin/bash --password '*' mpsshtest \
+    && install -d -m 0755 /run/sshd \
+    && install -d -o mpsshtest -g mpsshtest -m 0700 /home/mpsshtest/.ssh
+
+COPY --chown=mpsshtest:mpsshtest ssh_config /home/mpsshtest/.ssh/config
+RUN chmod 0600 /home/mpsshtest/.ssh/config

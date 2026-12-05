@@ -49,6 +49,18 @@ bash tests/rsync-test.sh
 
 ### Tests with real SSH connections
 
+With rootless Podman on Linux, run the disposable SSH and rsync testbed from the repository root:
+
+```sh
+bash tests/podman-test.sh
+```
+
+The script builds one image and starts a runner and nine SSH servers in a pod with a private loopback network. Each server has its own writable home. The runner mounts the checkout read-only, generates a temporary client key, and collects each server's fresh public host key through Podman before connecting with strict host-key checking. The connection-failure tests use a closed port and a pod-local firewall rule. The rsync test pushes a file to the same path on every server, marks each copy with its host alias, and checks the contents pulled from each server.
+
+The first run needs network access to fetch images and install packages. The script removes its pod on completion, failure, or Ctrl-C. If it is forcibly killed, use the `podman pod rm -f` command it prints at startup. Podman keeps the built image for subsequent runs.
+
+#### Using your own SSH servers
+
 `tests/unit-test.sh` starts with local stand-ins for SSH, then opens real SSH connections. `ssh-test.sh` covers many of the same formatting and exit-status cases. The unit script also checks verbose SSH option reporting, rejected logins, refused connections, connection timeouts, and what SSH reports when a remote command hits its CPU limit.
 
 In `~/.ssh/config`, map the aliases from [tests/testhosts.txt](tests/testhosts.txt) to test hosts where your SSH user can log in without prompts. Configure the two aliases from [tests/failhosts.txt](tests/failhosts.txt) so one refuses the connection and the other times out. Run the commands below with your SSH login name in place of `login-username`. The setup script creates or removes `mpssh-ok.flag` in the remote user's home directory on each test host.
@@ -59,7 +71,7 @@ bash init-hosts.sh login-username
 bash unit-test.sh login-username
 ```
 
-Review any diffs the script prints. They show where output differs from the fixtures in [tests/r/](tests/r/), and the script can exit with status zero despite a mismatch.
+Fixture mismatches print a diff and fail the suite. To include real transfers, install rsync on the runner and servers and add `--rsync` after the login name. Each alias needs an independent writable home for this test. After a successful pull, the test removes its temporary file from each host before comparing the local copies.
 
 ## About `mpssh.py`
 
