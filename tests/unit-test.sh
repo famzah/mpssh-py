@@ -110,6 +110,25 @@ utest 'exit 0 stderr stdout' "-u $LUSER -f ./testhosts.txt" "$CMD" 'sort'
 utest 'exit 0 stdout-only singlehost nosort' "--noheader -u $LUSER -f ./singlehost.txt" "$CMD" 'fgrep -- "->"'
 utest 'exit 0 stderr-only singlehost nosort' "--noheader -u $LUSER -f ./singlehost.txt" "$CMD" 'fgrep -- "=>"'
 
+for STREAM in stdout stderr; do
+	start_test "large output right before exit ($STREAM)"
+	CMD='seq 1 100000; exit 3'
+	PREFIX='->'
+	if [[ $STREAM == stderr ]]; then
+		CMD='seq 1 100000 >&2; exit 3'
+		PREFIX='=>'
+	fi
+	STATUS=0
+	"$MPSSH_BIN" $DEF_OPT --noheader -u "$LUSER" -f ./singlehost.txt "$CMD" > "$TEST_DIR/actual" 2>&1 || STATUS=$?
+	if [[ $STATUS -ne 1 ]]; then
+		echo "Expected mpssh exit status 1, got $STATUS" >&2
+		exit 1
+	fi
+	seq -f "test2.mpssh $PREFIX %.0f" 1 100000 > "$TEST_DIR/expected-output"
+	echo 'test2.mpssh =: SSH exit code 3' >> "$TEST_DIR/expected-output"
+	cmp "$TEST_DIR/expected-output" "$TEST_DIR/actual"
+done
+
 CMD='/bin/true    ' # empty space
 utest 'exit 0 all empty nosort' "-u $LUSER -f ./testhosts.txt" "$CMD" 'cat'
 
