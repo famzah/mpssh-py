@@ -6,7 +6,7 @@
 # Please review the license and other info there.
 #
 
-prog_version = '1.2'
+prog_version = '1.3'
 
 import os
 import sys
