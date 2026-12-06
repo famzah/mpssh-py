@@ -1,6 +1,6 @@
 #
 # Some of these hosts must have the file "mpssh-ok.flag" created in the $HOME directory.
-# Use the script "init-hosts.sh" to create this file where it is needed.
+# Use the script "init-hosts.sh" to create this flag file where it is needed.
 #
 # Because the hostnames are statically predefined in the list files,
 # we need to define them in "~/.ssh/config", in order to associate them with real hosts.

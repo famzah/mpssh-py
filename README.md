@@ -55,13 +55,13 @@ With rootless Podman on Linux, run the disposable SSH and rsync testbed from the
 bash tests/podman-test.sh
 ```
 
-The script builds one image and starts a runner and nine SSH servers in a pod with a private loopback network. Each server has its own writable home. The runner mounts this checkout read-only.
+The script builds one image and starts a runner and nine SSH servers in a pod with a private loopback network. Each server has its own writable home. The runner mounts this checkout read-only and runs `tests/unit-test.sh`.
 
 The first run needs network access to fetch images and install packages. The script removes its pod on completion, failure, or Ctrl-C. If it is forcibly killed, use the `podman pod rm -f` command it prints at startup. Podman keeps the built image for subsequent runs.
 
 #### Using your own SSH servers
 
-`tests/unit-test.sh` starts with local stand-ins for SSH, then opens real SSH connections. `ssh-test.sh` covers many of the same formatting and exit-status cases. The unit script also checks verbose SSH option reporting, rejected logins, refused connections, connection timeouts, and what SSH reports when a remote command hits its CPU limit.
+`tests/unit-test.sh` connects to real SSH servers. `ssh-test.sh` covers many of the same formatting and exit-status cases. The unit script also checks verbose SSH option reporting, rejected logins, refused connections, connection timeouts, and what SSH reports when a remote command hits its CPU limit.
 
 In `~/.ssh/config`, map the aliases from [tests/testhosts.txt](tests/testhosts.txt) to test hosts where your SSH user can log in without prompts. Configure the two aliases from [tests/failhosts.txt](tests/failhosts.txt) so one refuses the connection and the other times out. Run the commands below with your SSH login name in place of `login-username`. The setup script creates or removes `mpssh-ok.flag` in the remote user's home directory on each test host.
 
